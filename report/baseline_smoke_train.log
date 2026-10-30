@@ -1,0 +1,87 @@
+Using cpu device
+Logging to /Users/jsu/mini_grid/results/baseline/smoke_seed_0/logs
+-----------------------------
+| time/              |      |
+|    fps             | 4291 |
+|    iterations      | 1    |
+|    time_elapsed    | 0    |
+|    total_timesteps | 32   |
+-----------------------------
+-----------------------------------------
+| time/                   |             |
+|    fps                  | 1493        |
+|    iterations           | 2           |
+|    time_elapsed         | 0           |
+|    total_timesteps      | 64          |
+| train/                  |             |
+|    approx_kl            | 0.008056181 |
+|    clip_fraction        | 0           |
+|    clip_range           | 0.2         |
+|    entropy_loss         | -1.94       |
+|    explained_variance   | -3.89       |
+|    learning_rate        | 0.0003      |
+|    loss                 | -0.0357     |
+|    n_updates            | 10          |
+|    policy_gradient_loss | -0.032      |
+|    value_loss           | 0.0335      |
+-----------------------------------------
+------------------------------------------
+| train/                  |              |
+|    approx_kl            | 0.0050487313 |
+|    clip_fraction        | 0.00313      |
+|    clip_range           | 0.2          |
+|    entropy_loss         | -1.93        |
+|    explained_variance   | -67.5        |
+|    learning_rate        | 0.0003       |
+|    loss                 | -0.0456      |
+|    n_updates            | 20           |
+|    policy_gradient_loss | -0.0171      |
+|    value_loss           | 0.003        |
+| validation/             |              |
+|    mean_return          | 0            |
+|    success_rate         | 0            |
+------------------------------------------
+Checkpoint 64: success rate=0.000
+-----------------------------
+| time/              |      |
+|    fps             | 5035 |
+|    iterations      | 1    |
+|    time_elapsed    | 0    |
+|    total_timesteps | 96   |
+-----------------------------
+-----------------------------------------
+| time/                   |             |
+|    fps                  | 1611        |
+|    iterations           | 2           |
+|    time_elapsed         | 0           |
+|    total_timesteps      | 128         |
+| train/                  |             |
+|    approx_kl            | 0.008676745 |
+|    clip_fraction        | 0.00937     |
+|    clip_range           | 0.2         |
+|    entropy_loss         | -1.93       |
+|    explained_variance   | -6.25       |
+|    learning_rate        | 0.0003      |
+|    loss                 | -0.0659     |
+|    n_updates            | 30          |
+|    policy_gradient_loss | -0.0294     |
+|    value_loss           | 0.00708     |
+-----------------------------------------
+-----------------------------------------
+| train/                  |             |
+|    approx_kl            | 0.008879611 |
+|    clip_fraction        | 0.05        |
+|    clip_range           | 0.2         |
+|    entropy_loss         | -1.91       |
+|    explained_variance   | -5.96       |
+|    learning_rate        | 0.0003      |
+|    loss                 | -0.0278     |
+|    n_updates            | 40          |
+|    policy_gradient_loss | -0.0194     |
+|    value_loss           | 0.00125     |
+| validation/             |             |
+|    mean_return          | 0           |
+|    success_rate         | 0           |
+-----------------------------------------
+Checkpoint 128: success rate=0.000
+Saved run: /Users/jsu/mini_grid/results/baseline/smoke_seed_0

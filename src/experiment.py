@@ -15,6 +15,7 @@ import torch
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+EXPERIMENTS = {1: "baseline", 2: "ablation_k2", 4: "improved"}
 
 
 def load_config(path):
@@ -29,6 +30,8 @@ def validate_config(config):
         raise ValueError("Use cpu or cuda: this experiment's RNG isolation does not cover MPS")
     if config["frame_stack"] not in (1, 2, 4):
         raise ValueError("frame_stack must be 1, 2 or 4")
+    if config["experiment"] != EXPERIMENTS[config["frame_stack"]]:
+        raise ValueError("experiment name conflicts with frame_stack")
     for key in ("total_steps", "eval_interval", "eval_episodes", "torch_threads"):
         value = config[key]
         if type(value) is not int or value <= 0:

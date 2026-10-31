@@ -1,4 +1,6 @@
 from copy import deepcopy
+import hashlib
+import json
 import random
 
 import gymnasium as gym
@@ -141,19 +143,28 @@ def test_evaluation_preserves_global_rng():
     assert torch.equal(torch.get_rng_state(), states[2])
 
 
-def test_training_checkpoint_roundtrip_and_transfer(tmp_path):
+@pytest.mark.parametrize("stack,experiment", [(1, "baseline"), (4, "improved")])
+def test_training_checkpoint_roundtrip_and_transfer(tmp_path, stack, experiment):
     config = load_config(ROOT / "configs/baseline.yaml")
+    config.update(frame_stack=stack, experiment=experiment)
     config.update(seed=0, total_steps=32, eval_interval=16, eval_episodes=2)
     config["ppo"].update(n_steps=8, batch_size=4, n_epochs=1)
     run = train(config, "smoke", tmp_path)
-    checkpoints = tmp_path / "checkpoints/baseline/smoke"
+    checkpoints = tmp_path / "checkpoints" / experiment / "smoke"
     assert len(list(checkpoints.glob("ppo_*_steps.zip"))) == 2
     assert list(pd.read_csv(run / "validation.csv").environment_steps) == [16, 32]
     model = PPO.load(checkpoints / "final.zip", device="cpu")
     assert model.num_timesteps == 32
     assert model.policy.normalize_images is False
+    assert model.minigrid_config == config
+    assert model.observation_space.shape == (3 * stack, 7, 7)
+    runtime = json.loads((run / "runtime.json").read_text())
+    assert runtime["policy_parameters"] == 167096 + (576 if stack == 4 else 0)
+    assert runtime["frame_stack_parameter_delta"] == (576 if stack == 4 else 0)
+    assert json.loads((run / "summary.json").read_text())["final_model_sha256"] == hashlib.sha256(
+        (checkpoints / "final.zip").read_bytes()).hexdigest()
     for env_id in ENV_IDS:
-        env = make_env(env_id)
+        env = make_env(env_id, frame_stack=stack)
         try:
             first = evaluate_policy(model, env, [20000])
             second = evaluate_policy(model, env, [20000])
@@ -164,3 +175,42 @@ def test_training_checkpoint_roundtrip_and_transfer(tmp_path):
     assert (run / "source/src/feature_extractor.py").is_file()
     with pytest.raises(FileExistsError):
         train(config, "smoke", tmp_path)
+
+
+def test_config_rejects_conflicting_experiment():
+    config = load_config(ROOT / "configs/frame_stack.yaml")
+    config["frame_stack"] = 1
+    with pytest.raises(ValueError, match="conflicts"):
+        validate_config(config)
+
+
+@pytest.mark.parametrize("stack,experiment", [(1, "baseline"), (2, "ablation_k2"), (4, "improved")])
+def test_cli_names_follow_effective_stack(monkeypatch, stack, experiment):
+    import importlib
+    module = importlib.import_module("src.train_minigrid")
+    captured = {}
+    def fake_train(config, run_name):
+        captured.update(config)
+        return ROOT / "results" / config["experiment"] / run_name
+    monkeypatch.setattr(module, "train", fake_train)
+    monkeypatch.setattr("sys.argv", ["train_minigrid.py", "--config", str(ROOT / "configs/frame_stack.yaml"),
+                                     "--frame-stack", str(stack)])
+    module.main()
+    assert captured["experiment"] == experiment
+
+
+def test_stack_slides_past_full_history():
+    raw = gym.make(ENV_IDS[0])
+    env = make_env(frame_stack=4, seed=123)
+    try:
+        first, _ = raw.reset(seed=123)
+        env.reset()
+        history = [np.zeros((3, 7, 7), dtype=np.uint8)] * 3 + [first["image"].transpose(2, 0, 1)]
+        for action in [0, 1, 2, 0, 1, 2, 0, 1]:
+            obs, _, _, _ = env.step(np.array([action]))
+            raw_obs, _, _, _, _ = raw.step(action)
+            history = history[1:] + [raw_obs["image"].transpose(2, 0, 1)]
+            np.testing.assert_array_equal(obs[0], np.concatenate(history, axis=0))
+    finally:
+        raw.close()
+        env.close()

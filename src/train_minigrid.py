@@ -1,4 +1,4 @@
-"""Single-seed PPO baseline with exact budgets and post-update checkpoint validation."""
+"""Single-seed PPO experiment with exact budgets and post-update checkpoint validation."""
 
 import argparse
 from datetime import datetime, timezone
@@ -18,7 +18,7 @@ from stable_baselines3.common.logger import configure
 
 from src.environments import ENV_IDS, make_env
 from src.evaluate import evaluate_policy
-from src.experiment import ROOT, load_config, runtime_metadata, validate_config, write_json
+from src.experiment import EXPERIMENTS, ROOT, load_config, runtime_metadata, validate_config, write_json
 from src.feature_extractor import MinigridFeaturesExtractor
 from src.metrics import episode_metrics, learning_metrics
 
@@ -80,6 +80,7 @@ def train(config, run_name, output_root=ROOT):
                        feature_parameters=sum(p.numel() for p in model.policy.features_extractor.parameters()),
                        environment_max_steps=train_env.get_attr("max_steps")[0],
                        observation_shape=list(train_env.observation_space.shape))
+        runtime["frame_stack_parameter_delta"] = 16 * (3 * config["frame_stack"] - 3) * 2 * 2
         write_json(run_dir / "runtime.json", runtime)
         write_json(run_dir / "status.json", {"status": "running", "environment_steps": 0})
         for target in range(config["eval_interval"], config["total_steps"] + 1,
@@ -116,6 +117,7 @@ def train(config, run_name, output_root=ROOT):
         write_json(run_dir / "summary.json", {
             "training_seed": config["seed"], "environment_steps": model.num_timesteps,
             "final_checkpoint": str((checkpoint_dir / "final.zip").resolve()),
+            "final_model_sha256": hashlib.sha256((checkpoint_dir / "final.zip").read_bytes()).hexdigest(),
             "final_validation": curve[-1], **learning_metrics(curve),
             "train_seconds": train_seconds, "evaluation_seconds": evaluation_seconds,
             "wall_clock_seconds": time.perf_counter() - start,
@@ -157,8 +159,8 @@ def main():
     if args.seed < 0 or args.seed not in config["seeds"]:
         parser.error(f"seed must be one of the configured paired training seeds: {config['seeds']}")
     config["seed"] = args.seed
-    if config["frame_stack"] != 1 and config["experiment"] == "baseline":
-        config["experiment"] = "improved" if config["frame_stack"] == 4 else "ablation_k2"
+    if config["frame_stack"] in (1, 2, 4):
+        config["experiment"] = EXPERIMENTS[config["frame_stack"]]
     try:
         run = train(config, args.run_name or f"seed_{args.seed}")
     except ValueError as exc:

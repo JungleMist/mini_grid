@@ -1,14 +1,14 @@
-# MiniGrid — Single-Frame PPO Baseline
+# MiniGrid — Single-Frame / Four-Frame PPO
 
-根据 [项目 proposal](docs/AIAA%204220%20%E2%80%94%20MiniGrid%20Final%20Simulation%20Project%20Proposal.md) 实现的 AIAA 4220 baseline。
-当前交付是训练、验证、独立测试和学习曲线流水线；短程测试只验证工程正确性，不代表学习成功。三种子各 100 万步的正式实验需单独运行。
+根据 [项目 proposal](docs/AIAA%204220%20%E2%80%94%20MiniGrid%20Final%20Simulation%20Project%20Proposal.md) 实现的 AIAA 4220 baseline 与 K=4 improvement。
+提供训练、验证、独立测试、配对比较及轨迹诊断流水线；短程测试只验证工程正确性，不代表学习成功。正式实验需单独运行，改进效果属于待检验假设。
 
 ## 目录与技术栈
 
 ```text
 configs/             baseline.yaml / frame_stack.yaml（只在实验名称和 K 上不同）
 src/                 environments.py / feature_extractor.py / train_minigrid.py
-                     evaluate.py / metrics.py / visualize.py / experiment.py
+                     evaluate.py / compare.py / trajectories.py / metrics.py / visualize.py / experiment.py
 scripts/             run_baseline.sh / run_improved.sh / run_evaluation.sh
 results/             baseline/ / improved/ / figures/
 checkpoints/         <实验组>/<运行名称>/
@@ -80,7 +80,34 @@ PPO 参数全部写在 YAML：学习率 0.0003，`n_steps=2000`，`batch_size=10
 
 其中 rollout 长度和 minibatch 大小是**项目实现选择**，而非官方教程原始默认值 2048/64。这样每 50,000 步恰好包含 25 个 rollout，100 万步恰好包含 500 个 rollout。配置不满足整除条件会拒绝运行，避免 SB3 `total_timesteps` 作为下界产生超预算。每个 50K 区段完成 PPO 更新后保存并验证；学习率与 clip 都是常数，分段 `learn` 不改变它们的时间调度。
 
-K=4 的公共封装已预留，并测试了 `(12,7,7)` 输入、从旧到新的通道顺序及 episode reset 的零填充。其余特征提取结构和参数相同，首层额外 **576** 个参数（16×9×2×2）。`configs/frame_stack.yaml` 和 `scripts/run_improved.sh` 为后续阶段提供相同接口，本轮不开展改进模型正式训练。
+K=4 使用 `(12,7,7)` 输入、从旧到新的通道顺序及 episode reset 的零填充。其余特征提取结构和参数相同，首层额外 **576** 个参数（16×9×2×2）；特征提取器参数从 141,744 增至 142,320，完整策略从 167,096 增至 167,672。运行元数据记录实际参数量与增量。CLI 根据生效的 K 统一名称为 baseline / ablation_k2 / improved；直接调用 `train()` 时，配置名称与 K 不一致会报错。
+
+## K=4 改进实验
+
+先做独立命名的短程 smoke（重复运行须更换名称）：
+
+```bash
+python src/train_minigrid.py --config configs/frame_stack.yaml --seed 0 \
+  --total-steps 128 --n-steps 32 --batch-size 16 \
+  --eval-interval 64 --eval-episodes 2 --run-name smoke_k4_seed_0
+python src/evaluate.py --model checkpoints/improved/smoke_k4_seed_0/final.zip \
+  --run-dir results/improved/smoke_k4_seed_0 --trajectories
+python src/visualize.py \
+  --trajectory-files results/improved/smoke_k4_seed_0/test/final/*_trajectories.json \
+  --output-dir results/figures/smoke_k4
+```
+
+下面是**需要另行启动**的正式训练与测试，不是 smoke：
+
+```bash
+# 单种子；也可沿用 proposal 的 --frame-stack 4 接口。
+python src/train_minigrid.py --config configs/frame_stack.yaml --seed 0
+# 三种子顺序训练；与上面的单种子命令二选一，不能重复使用 seed_0 目录。
+bash scripts/run_improved.sh
+bash scripts/run_evaluation.sh improved
+```
+
+保持与 baseline 相同的 CPU、线程数、依赖版本、PPO 参数及评估列表，不因为看到 baseline 结果就调整主实验。正式 improved 不能以 smoke 权重继续训练。
 
 ## 检查点验证与最终测试
 
@@ -110,9 +137,10 @@ python src/evaluate.py --model checkpoints/baseline/seed_0/final.zip \
 - `logs/progress.csv`、TensorBoard event：PPO 训练损失和验证指标；日志字段稀疏行是独立 dump 的正常行为。
 - `validation.csv`：检查点成功率、回报、成功步数中位数及累计训练/验证/经过时间。
 - `validation_*_episodes.csv`：每次验证的逐回合种子、成功、回报、步数和终止标志。
-- `summary.json`、`status.json`：本次运行摘要及 complete/failed 状态。
+- `summary.json`、`status.json`：本次运行摘要及 complete/failed 状态；新运行的摘要包含终点模型 SHA256。
 - `config.yaml`、`runtime.json`、`evaluation_seeds.json`、`environment.freeze.txt`、`source/`、`source_hashes.json`：配置、设备、参数量、软件版本和源码快照。
-- `test/<模型名>/`：两个地图各自的原始回合 CSV、汇总与可选轨迹 JSON。轨迹包含动作前位置、方向和动作，供后续失败分析；不向策略提供这些诊断信息。
+- `test/<模型名>/`：两个地图各自的原始回合 CSV、汇总与可选轨迹 JSON。新轨迹保留逐回合列表和原有动作前位置、方向、动作字段，增加 `trajectory_schema_version: 2`、`initial_grid`（x/y/channel 轴）、`initial_state`、每步 `state_after` 和 `events`。事件为 `picked_key` / `unlocked_door` / `opened_door` / `reached_goal`，仅在状态发生相应变化时记录。终止状态在自动 reset 前采集。
+- 诊断启用时，逐回合 CSV 额外记录 `last_completed_stage` 和 `repeated_state_visits`。后者为动作前及最终位置/方向序列中的重复访问总数，不等同于已确认的循环或失败原因。完整地图、携带物和门状态不进入策略输入，也不修改奖励；普通训练与验证默认关闭诊断。
 
 `train_seconds` 包括训练交互及更新，`evaluation_seconds` 单独记录验证，`wall_clock_seconds` 包括模型初始化、保存和验证等；依赖安装与训练前文件归档不计入该运行时间。
 
@@ -128,7 +156,35 @@ tensorboard --logdir results/baseline
 
 Training AUC 使用梯形积分，统一正式检查点范围 **50K–1000K**，不虚构 0 步成功率；同时报告积分区间与归一化 AUC（除以区间长度）。比较两组时必须使用相同完整区间。Steps to 80% 为首个验证成功率 ≥0.8 的规定检查点，未达到用 JSON `null` / CSV 空值表示，不外推。没有成功回合时成功步数中位数同样为空。
 
-后续正式结果需要补齐跨种子最终测试对比表/图、成败案例轨迹图、演示视频、报告和幻灯片；本轮不会生成假实验数据或宣称 H1–H3 已得到验证。只有三个独立训练种子，应报告每个种子与配对差值，不能把同一模型的 100 回合当成 100 个独立训练重复。
+## Baseline / Improved 配对比较
+
+两组三种子正式训练与最终测试完成后执行：
+
+```bash
+python src/compare.py --baseline-dir results/baseline \
+  --improved-dir results/improved \
+  --output-dir results/analysis/baseline_vs_improved
+# 若只有完整训练与验证记录，可明确仅分析验证；不生成最终测试结论。
+python src/compare.py --validation-only \
+  --output-dir results/analysis/baseline_vs_improved_validation
+```
+
+比较入口只接受两组 seeds 0/1/2、每种子 1M 步、完整 20 个 50K 检查点的正式运行；默认要求 `test/final` 下两个尺寸各 100 个指定回合的 CSV 和摘要。会核对配置控制变量、训练依赖版本、原始回合、原始奖励/终止标志、学习曲线、AUC、汇总与模型元数据。缺项或不一致立即报错，输出目录已存在也拒绝覆盖，不会自动挑选得分更高的模型。
+
+新运行用训练/测试摘要中的模型 SHA256 绑定终点权重；权重在本地时另行核对实际文件哈希。旧运行缺少训练模型哈希且权重不在本地时，审计明确记录绑定未经核验；日志核对不能替代权重推理复现。记录设备和平台差异，不把不同硬件上的耗时差异直接解释为堆叠开销。即便元数据相同，也不能保证机器负载等条件完全一致。
+
+输出文件：
+
+- `per_seed_metrics.csv`：逐种子验证与最终测试指标；`learning_curves.csv`：绘图原始曲线。
+- `aggregate_metrics.csv`：各指标跨训练种子的均值、样本 SD、有效数量。
+- `paired_differences.csv` / `paired_summary.csv`：逐种子 improved − baseline 差值及差值均值/SD。阈值未达到时不填预算上限，不为缺失项计算差值。
+- `summary.json` / `audit.json`：模式标记、统计摘要、输入 SHA256、运行环境、缺失诊断和补采命令。
+- `learning_curves` / `steps_to_80_percent` / `final_success_rates` 的 PNG/PDF；validation-only 模式不输出最终成功率图。
+- `trajectories_<方法>_<尺寸>.png/.pdf`：每个方法/尺寸按训练种子、回合种子升序选择最多两个成功和两个失败，保留缺少案例的空位说明。地图显示初始物体，路径包含动作后终点，标记阶段事件；案例清单保存在审计 JSON 中。
+
+旧轨迹没有完整地图或阶段信息仍可参与量化比较；审计会注明无法绘制案例。可用 `evaluate.py --trajectories --output-dir <新的目录>` 补采，保持现有证据不被覆盖；核对模型哈希和回合列表后再归档为正式 `test/final` 输入。不要直接覆盖原测试目录。
+
+当前本地只包含 baseline 正式日志及少量 smoke 权重，尚缺正式 baseline 权重、两组完整最终测试和 improved 正式运行；比较入口会如实报告缺项。完整方案仍需单独完成正式实验、演示视频、报告和幻灯片。只有三个独立训练种子，应报告每个种子与配对差值，不能把同一模型的 100 回合当成 100 个独立训练重复，也不能预设 H1–H3 成立。
 
 ## 来源
 
@@ -137,4 +193,4 @@ Training AUC 使用梯形积分，统一正式检查点范围 **50K–1000K**，
 - [Stable-Baselines3 2.7.0 PPO API](https://stable-baselines3.readthedocs.io/en/v2.7.0/modules/ppo.html)
 - [Stable-Baselines3 2.7.0 VecEnv 与 VecFrameStack](https://stable-baselines3.readthedocs.io/en/v2.7.0/guide/vec_envs.html)
 
-本轮 baseline 代码与文档由 Codex 辅助实现；最终成员贡献和 AI 使用声明需由团队按实际工作补全。
+Baseline / improvement 代码与文档由 Codex 辅助实现；最终成员贡献和 AI 使用声明需由团队按实际工作补全。

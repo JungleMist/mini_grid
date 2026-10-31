@@ -12,27 +12,41 @@ import pandas as pd
 import torch
 from stable_baselines3 import PPO
 
-from src.environments import ENV_IDS, make_env
+from src.environments import ENV_IDS, diagnostic_state, make_env
 from src.experiment import isolated_evaluation_rng, load_config, write_json
 from src.metrics import episode_metrics
+from src.trajectories import describe_trajectory, transition_events
+
+EPISODE_COLUMNS = ("episode", "episode_seed", "success", "return", "steps", "terminated", "truncated")
 
 
 def evaluate_policy(model, env, episode_seeds, include_trajectories=False):
     if env.num_envs != 1:
         raise ValueError("Fixed episode evaluation requires exactly one environment")
+    if include_trajectories and not all(env.get_attr("record_diagnostics")):
+        raise ValueError("Trajectory evaluation requires make_env(record_diagnostics=True)")
     rows = []
     with isolated_evaluation_rng():
         for index, seed in enumerate(episode_seeds):
             env.seed(int(seed))
             obs = env.reset()
             episode_return, steps, trajectory = 0.0, 0, []
+            if include_trajectories:
+                base = env.envs[0].unwrapped
+                initial_grid = base.grid.encode().tolist()  # axes: x, y, symbolic channels
+                initial_state = state = diagnostic_state(base)
             while True:
                 action, _ = model.predict(obs, deterministic=True)
                 if include_trajectories:
-                    base = env.envs[0].unwrapped
-                    trajectory.append({"step": steps, "position": list(map(int, base.agent_pos)),
-                                       "direction": int(base.agent_dir), "action": int(action[0])})
+                    entry = {"step": steps, "position": state["position"],
+                             "direction": state["direction"], "action": int(action[0])}
                 obs, rewards, dones, infos = env.step(action)
+                if include_trajectories:
+                    after = infos[0]["diagnostics"]
+                    entry.update(state_after=after, events=transition_events(
+                        state, after, bool(infos[0].get("is_success", False))))
+                    trajectory.append(entry)
+                    state = after
                 episode_return += float(rewards[0])
                 steps += 1
                 if dones[0]:
@@ -42,7 +56,9 @@ def evaluate_policy(model, env, episode_seeds, include_trajectories=False):
                            "steps": steps, "terminated": bool(info["terminated"]),
                            "truncated": bool(info["truncated"])}
                     if include_trajectories:
-                        row["trajectory"] = trajectory
+                        row.update(trajectory_schema_version=2, grid_axes="xyc",
+                                   initial_grid=initial_grid, initial_state=initial_state,
+                                   trajectory=trajectory, **describe_trajectory(trajectory))
                     rows.append(row)
                     break
     return rows
@@ -79,15 +95,19 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     summaries = []
     for env_id in dict.fromkeys(args.env_id or ENV_IDS):
-        env = make_env(env_id, frame_stack=config["frame_stack"])
+        env = make_env(env_id, frame_stack=config["frame_stack"], record_diagnostics=args.trajectories)
         try:
             if env.observation_space != model.observation_space:
                 raise ValueError("Model and evaluation observation spaces differ")
             max_steps = env.get_attr("max_steps")[0]
             rows = evaluate_policy(model, env, seeds, args.trajectories)
+            for row in rows:
+                row["training_seed"] = config["seed"]
         finally:
             env.close()
-        table = [{k: v for k, v in row.items() if k != "trajectory"} for row in rows]
+        columns = EPISODE_COLUMNS + ("training_seed",) + (("last_completed_stage", "repeated_state_visits")
+                                     if args.trajectories else ())
+        table = [{key: row[key] for key in columns} for row in rows]
         pd.DataFrame(table).to_csv(output / f"{env_id}_episodes.csv", index=False)
         if args.trajectories:
             write_json(output / f"{env_id}_trajectories.json", rows)

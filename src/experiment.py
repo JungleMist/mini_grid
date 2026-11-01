@@ -24,6 +24,10 @@ def load_config(path):
 
 
 def validate_config(config):
+    seeds = config["seeds"]
+    if (not isinstance(seeds, list) or not seeds or len(set(seeds)) != len(seeds)
+            or any(type(seed) is not int or seed < 0 for seed in seeds)):
+        raise ValueError("seeds must be a nonempty list of distinct nonnegative integers")
     if config["env_id"] != "MiniGrid-DoorKey-6x6-v0":
         raise ValueError("The controlled experiment trains only on DoorKey-6x6; 8x8 is evaluation-only")
     if config["device"] == "mps":

@@ -15,6 +15,38 @@ from src.metrics import episode_metrics, learning_metrics
 from src.trajectories import describe_trajectory
 
 
+def test_extension_accepts_new_eligible_seed_lists(experiment):
+    import shutil
+    for name in ("baseline", "improved"):
+        run = experiment / name / "seed_3"
+        shutil.copytree(experiment / name / "seed_2", run)
+        config = load_config(run / "config.yaml")
+        config.update(seed=3, seeds=list(range(10)))
+        (run / "config.yaml").write_text(yaml.safe_dump(config))
+        for path in run.rglob("*.csv"):
+            table = pd.read_csv(path)
+            if "training_seed" in table:
+                table["training_seed"] = 3
+                table.to_csv(path, index=False)
+        for path in (run / "summary.json", run / "test/final/summary.json"):
+            summary = json.loads(path.read_text())
+            summary["training_seed"] = 3
+            write_json(path, summary)
+    output = compare(experiment, training_seeds=(0, 1, 2, 3))
+    audit = json.loads((output / "audit.json").read_text())
+    assert audit["training_seeds"] == [0, 1, 2, 3]
+    summary = pd.read_csv(output / "paired_summary.csv")
+    assert summary[summary.metric == "success_rate"].n_defined_pairs.eq(4).all()
+    assert set(pd.read_csv(output / "paired_differences.csv").training_seed) == {0, 1, 2, 3}
+
+
+def test_extension_rejects_incomplete_or_duplicate_pairs(experiment):
+    with pytest.raises(ValueError, match="Missing required"):
+        compare(experiment, training_seeds=(0, 1, 2, 3))
+    with pytest.raises(ValueError, match="distinct"):
+        compare(experiment, training_seeds=(0, 0))
+
+
 def episodes(seed_start, successes, max_steps):
     return [{"episode": index, "episode_seed": seed_start + index,
              "success": index < successes, "return": 1 - .9 * 20 / max_steps if index < successes else 0,

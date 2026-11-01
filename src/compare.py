@@ -87,7 +87,7 @@ def verify_episodes(table, episode_seeds, max_steps, context):
     return episode_metrics(rows)
 
 
-def paired_statistics(per_seed):
+def paired_statistics(per_seed, training_seeds=SEEDS):
     """Long tables retain missing thresholds and never impute unsuccessful steps."""
     metrics = EPISODE_METRICS + LEARNING_METRICS + TIME_METRICS
     aggregate, paired = [], []
@@ -101,7 +101,7 @@ def paired_statistics(per_seed):
                               "mean": float(values.mean()) if len(values) else None,
                               "sample_sd": float(values.std(ddof=1)) if len(values) > 1 else None})
     for split, group in per_seed.groupby("split", sort=True):
-        for seed in SEEDS:
+        for seed in training_seeds:
             pair = group[group.training_seed == seed].set_index("experiment")
             require(set(pair.index) == {"baseline", "improved"} and len(pair) == 2,
                     f"{split}: missing/duplicate paired seed {seed}")
@@ -124,13 +124,17 @@ def paired_statistics(per_seed):
     return pd.DataFrame(aggregate), paired_frame, pd.DataFrame(differences)
 
 
-def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False):
+def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False, training_seeds=SEEDS):
+    training_seeds = tuple(training_seeds)
+    require(bool(training_seeds) and len(set(training_seeds)) == len(training_seeds)
+            and all(type(seed) is int and seed >= 0 for seed in training_seeds),
+            "training_seeds must be distinct nonnegative integers")
     output_dir = Path(output_dir)
     if output_dir.exists():
         raise FileExistsError(f"Output already exists: {output_dir}")
     runs = [(name, stack, seed, Path(root) / f"seed_{seed}")
             for name, stack, root in (("baseline", 1, baseline_dir), ("improved", 4, improved_dir))
-            for seed in SEEDS]
+            for seed in training_seeds]
     missing = []
     for _, _, _, run in runs:
         if not run.is_dir():
@@ -154,11 +158,13 @@ def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False):
         validate_config(config)
         require(config["experiment"] == name and config["frame_stack"] == stack and config["seed"] == seed,
                 f"{context}: experiment/stack/seed identity differs")
-        require(config["seeds"] == list(SEEDS) and config["total_steps"] == 1000000
+        require(seed in config["seeds"] and config["total_steps"] == 1000000
                 and config["eval_interval"] == 50000 and config["eval_episodes"] == 100
                 and config["validation_seed_start"] == 10000 and config["test_seed_start"] == 20000,
                 f"{context}: not the fixed formal budget/evaluation configuration")
-        comparable = {key: value for key, value in config.items() if key not in ("experiment", "frame_stack", "seed")}
+        # An extension may list more eligible seeds than the historical cohort.
+        comparable = {key: value for key, value in config.items()
+                      if key not in ("experiment", "frame_stack", "seed", "seeds")}
         if reference_config is None:
             reference_config = comparable
         require(comparable == reference_config, f"{context}: uncontrolled configuration difference")
@@ -262,7 +268,7 @@ def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False):
             trajectory_sets.setdefault((name, split), []).extend(records)
 
     # The necessary first-layer change is the only permitted parameter-count difference.
-    for seed in SEEDS:
+    for seed in training_seeds:
         pair = [r for r in runtime_records if r["training_seed"] == seed]
         for key in ("policy_parameters", "feature_parameters"):
             require(pair[1][key] - pair[0][key] == 576, f"seed {seed}: unexpected {key} difference")
@@ -275,7 +281,7 @@ def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False):
     if len(hardware) > 1:
         warnings.append("Runtime/platform metadata differ: timing differences cannot be attributed solely to frame stacking")
     curves, per_seed = pd.concat(all_curves, ignore_index=True), pd.DataFrame(per_seed)
-    aggregate, paired, differences = paired_statistics(per_seed)
+    aggregate, paired, differences = paired_statistics(per_seed, training_seeds)
     output_dir.mkdir(parents=True, exist_ok=False)
     for stem, table in (("learning_curves", curves), ("per_seed_metrics", per_seed),
                         ("aggregate_metrics", aggregate), ("paired_differences", paired),
@@ -286,11 +292,11 @@ def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False):
     for (name, split), rows in trajectory_sets.items():
         case_audit[f"{name}_{split}"] = plot_trajectory_cases(rows, output_dir, f"trajectories_{name}_{split}")
     audit = {"mode": "validation_only" if validation_only else "final_test_comparison",
-             "training_seeds": list(SEEDS), "budget": 1000000, "auc_interval": [50000, 1000000],
+             "training_seeds": list(training_seeds), "budget": 1000000, "auc_interval": [50000, 1000000],
              "key_package_versions": reference_packages, "runtime_records": runtime_records,
              "verified_local_models": verified_models, "warnings": warnings,
              "trajectory_cases": case_audit, "input_sha256": inputs.hashes,
-             "interpretation": "Mean and sample SD use 3 training seeds. No improvement or causality is presumed."}
+             "interpretation": f"Mean and sample SD use {len(training_seeds)} training seeds. No improvement or causality is presumed."}
     write_json(output_dir / "audit.json", audit)
     # JSON roundtrip converts dataframe NaNs to nulls without allowing NaN literals.
     write_json(output_dir / "summary.json", {
@@ -305,9 +311,11 @@ def main():
     parser.add_argument("--improved-dir", type=Path, default=ROOT / "results/improved")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "results/analysis/baseline_vs_improved")
     parser.add_argument("--validation-only", action="store_true")
+    parser.add_argument("--training-seeds", type=int, nargs="+", default=list(SEEDS))
     args = parser.parse_args()
     try:
-        output = compare_runs(args.baseline_dir, args.improved_dir, args.output_dir, args.validation_only)
+        output = compare_runs(args.baseline_dir, args.improved_dir, args.output_dir,
+                              args.validation_only, args.training_seeds)
     except (ValueError, FileExistsError, KeyError) as exc:
         parser.error(str(exc))
     print(f"Saved {'validation-only' if args.validation_only else 'final-test'} comparison: {output}")

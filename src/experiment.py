@@ -34,8 +34,22 @@ def validate_config(config):
         raise ValueError("Use cpu or cuda: this experiment's RNG isolation does not cover MPS")
     if config["frame_stack"] not in (1, 2, 4):
         raise ValueError("frame_stack must be 1, 2 or 4")
-    if config["experiment"] != EXPERIMENTS[config["frame_stack"]]:
+    recurrent = config["algo"] == "recurrent_ppo"
+    expected_experiment = "lstm" if recurrent else EXPERIMENTS[config["frame_stack"]]
+    if config["experiment"] != expected_experiment:
         raise ValueError("experiment name conflicts with frame_stack")
+    if recurrent:
+        if config["frame_stack"] != 1:
+            raise ValueError("The LSTM experiment uses single-frame observations")
+        recurrent_config = config.get("recurrent", {})
+        if set(recurrent_config) != {"lstm_hidden_size", "n_lstm_layers", "shared_lstm", "enable_critic_lstm"}:
+            raise ValueError("LSTM requires explicit hidden size, layers, sharing and critic settings")
+        if any(type(recurrent_config[key]) is not int or recurrent_config[key] <= 0
+               for key in ("lstm_hidden_size", "n_lstm_layers")):
+            raise ValueError("LSTM hidden size and layers must be positive integers")
+        if (recurrent_config["shared_lstm"] is not False
+                or recurrent_config["enable_critic_lstm"] is not True):
+            raise ValueError("Use separate actor and critic LSTMs for this experiment")
     for key in ("total_steps", "eval_interval", "eval_episodes", "torch_threads"):
         value = config[key]
         if type(value) is not int or value <= 0:
@@ -55,8 +69,8 @@ def validate_config(config):
                      config["test_seed_start"] + config["eval_episodes"]))
     if validation & test or (validation | test) & set(config["seeds"]):
         raise ValueError("Training seeds, validation seeds and test seeds must be disjoint")
-    if config["algo"] != "ppo":
-        raise ValueError("Only PPO is supported")
+    if config["algo"] not in ("ppo", "recurrent_ppo"):
+        raise ValueError("Only PPO and RecurrentPPO are supported")
     if not isinstance(ppo["learning_rate"], (int, float)) or not isinstance(ppo["clip_range"], (int, float)):
         raise ValueError("Segmented learning requires constant learning_rate and clip_range")
 

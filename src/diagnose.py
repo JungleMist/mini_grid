@@ -13,9 +13,9 @@ if __package__ in (None, ""):
 import pandas as pd
 import torch
 from minigrid.core.constants import OBJECT_TO_IDX
-from stable_baselines3 import PPO
 
 from src.environments import ENV_IDS, make_env
+from src.algorithms import load_model
 from src.evaluate import evaluate_policy
 from src.experiment import load_config, write_json
 
@@ -99,7 +99,7 @@ def diagnose(model_path, run_dir, output, seeds):
     if historical_test.exists() and json.loads(historical_test.read_text())["model_sha256"] != model_hash:
         raise ValueError("Existing final test and model hash differ")
     torch.set_num_threads(config["torch_threads"])
-    model = PPO.load(model_path, device="cpu")
+    model = load_model(model_path, config, device="cpu")
     if getattr(model, "minigrid_config", None) != config or model.num_timesteps != training["environment_steps"]:
         raise ValueError("Model identity/budget differs from training record")
     output.mkdir(parents=True, exist_ok=False)

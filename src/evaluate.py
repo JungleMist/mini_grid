@@ -9,10 +9,11 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pandas as pd
+import numpy as np
 import torch
-from stable_baselines3 import PPO
 
 from src.environments import ENV_IDS, diagnostic_state, make_env
+from src.algorithms import load_model
 from src.experiment import isolated_evaluation_rng, load_config, write_json
 from src.metrics import episode_metrics
 from src.trajectories import describe_trajectory, transition_events
@@ -26,21 +27,30 @@ def evaluate_policy(model, env, episode_seeds, include_trajectories=False):
     if include_trajectories and not all(env.get_attr("record_diagnostics")):
         raise ValueError("Trajectory evaluation requires make_env(record_diagnostics=True)")
     rows = []
+    recurrent = hasattr(getattr(model, "policy", None), "lstm_actor")
     with isolated_evaluation_rng():
         for index, seed in enumerate(episode_seeds):
             env.seed(int(seed))
             obs = env.reset()
+            # Evaluation owns its hidden state; never reuse or mutate training state.
+            lstm_states = None
+            episode_starts = np.ones((env.num_envs,), dtype=bool)
             episode_return, steps, trajectory = 0.0, 0, []
             if include_trajectories:
                 base = env.envs[0].unwrapped
                 initial_grid = base.grid.encode().tolist()  # axes: x, y, symbolic channels
                 initial_state = state = diagnostic_state(base)
             while True:
-                action, _ = model.predict(obs, deterministic=True)
+                if recurrent:
+                    action, lstm_states = model.predict(obs, state=lstm_states,
+                        episode_start=episode_starts, deterministic=True)
+                else:
+                    action, _ = model.predict(obs, deterministic=True)
                 if include_trajectories:
                     entry = {"step": steps, "position": state["position"],
                              "direction": state["direction"], "action": int(action[0])}
                 obs, rewards, dones, infos = env.step(action)
+                episode_starts = dones
                 if include_trajectories:
                     after = infos[0]["diagnostics"]
                     entry.update(state_after=after, events=transition_events(
@@ -89,9 +99,7 @@ def main():
         parser.error("Test seeds must be disjoint from training and validation seeds")
     output = args.output_dir or args.run_dir / "test" / args.model.stem
     torch.set_num_threads(config["torch_threads"])
-    model = PPO.load(args.model, device=args.device)
-    if getattr(model, "minigrid_config", None) != config:
-        raise ValueError("Model metadata does not match the supplied run config")
+    model = load_model(args.model, config, device=args.device)
     output.mkdir(parents=True, exist_ok=False)
     summaries = []
     for env_id in dict.fromkeys(args.env_id or ENV_IDS):
@@ -119,6 +127,7 @@ def main():
         "model_sha256": hashlib.sha256(args.model.read_bytes()).hexdigest(),
         "environment_steps": model.num_timesteps, "training_seed": config["seed"],
         "frame_stack": config["frame_stack"], "deterministic": True,
+        "algorithm": config["algo"],
         "episode_seeds": seeds, "results": summaries,
     })
     print(pd.DataFrame(summaries).to_string(index=False))

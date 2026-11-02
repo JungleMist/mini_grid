@@ -206,6 +206,17 @@ python src/diagnose.py --model checkpoints/baseline/seed_0/final.zip \
 
 当前部署位置、任务状态与复核方法见 `report/EXTENSION_EXECUTION_20261101.md`。
 
+## LSTM 方法（本地实现，完整训练需手动启动）
+
+新增单帧 CNN + LSTM 的 Recurrent PPO，配置见 `configs/lstm.yaml`，本地运行与三方法比较见 [LSTM 实验说明](docs/LSTM_EXPERIMENT.md)。沿用十个训练种子、1M 步预算、原生奖励和评估种子；新增循环参数、耗时及依赖会记录进运行证据。
+
+```bash
+uv pip install --python .venv/bin/python -r requirements-lstm.txt
+bash scripts/run_lstm.sh
+```
+
+本次没有连接服务器或启动完整训练。LSTM 的性能优劣用于比较方法有效性，不能单独证明长期记忆是否必要。
+
 ## 来源
 
 - [MiniGrid 官方训练教程（CNN 与 policy kwargs）](https://minigrid.farama.org/content/training/)

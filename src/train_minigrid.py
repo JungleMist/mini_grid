@@ -13,10 +13,10 @@ if __package__ in (None, ""):
 import pandas as pd
 import torch
 import yaml
-from stable_baselines3 import PPO
 from stable_baselines3.common.logger import configure
 
 from src.environments import ENV_IDS, make_env
+from src.algorithms import algorithm_class
 from src.evaluate import evaluate_policy
 from src.experiment import EXPERIMENTS, ROOT, load_config, runtime_metadata, validate_config, write_json
 from src.feature_extractor import MinigridFeaturesExtractor
@@ -38,8 +38,7 @@ def train(config, run_name, output_root=ROOT):
     (run_dir / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     # Archive source/config inputs even when this directory has no Git repository.
     source_files = sorted((ROOT / "src").glob("*.py")) + sorted((ROOT / "configs").glob("*.yaml"))
-    source_files += [ROOT / "requirements.txt"]
-    source_files += sorted(ROOT.glob("requirements-*.lock.txt"))
+    source_files += sorted(ROOT.glob("requirements*.txt"))
     for source in source_files:
         dest = run_dir / "source" / source.relative_to(ROOT)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -64,8 +63,11 @@ def train(config, run_name, output_root=ROOT):
     start = time.perf_counter()
     train_seconds, evaluation_seconds, curve = 0.0, 0.0, []
     try:
-        model = PPO("CnnPolicy", train_env, seed=config["seed"], device=config["device"],
+        recurrent = config["algo"] == "recurrent_ppo"
+        model = algorithm_class(config)("CnnLstmPolicy" if recurrent else "CnnPolicy",
+                    train_env, seed=config["seed"], device=config["device"],
                     policy_kwargs={
+                        **(config["recurrent"] if recurrent else {}),
                         "features_extractor_class": MinigridFeaturesExtractor,
                         "features_extractor_kwargs": {"features_dim": config["features_dim"]},
                         "normalize_images": False,
@@ -80,6 +82,9 @@ def train(config, run_name, output_root=ROOT):
                        feature_parameters=sum(p.numel() for p in model.policy.features_extractor.parameters()),
                        environment_max_steps=train_env.get_attr("max_steps")[0],
                        observation_shape=list(train_env.observation_space.shape))
+        runtime["algorithm"] = config["algo"]
+        runtime["recurrent_parameters"] = (sum(p.numel() for name, p in model.policy.named_parameters()
+                                               if "lstm" in name) if recurrent else 0)
         runtime["frame_stack_parameter_delta"] = 16 * (3 * config["frame_stack"] - 3) * 2 * 2
         write_json(run_dir / "runtime.json", runtime)
         write_json(run_dir / "status.json", {"status": "running", "environment_steps": 0})
@@ -138,7 +143,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "configs/baseline.yaml")
     parser.add_argument("--env-id", choices=ENV_IDS)
-    parser.add_argument("--algo", choices=["ppo"])
+    parser.add_argument("--algo", choices=["ppo", "recurrent_ppo"])
     parser.add_argument("--total-steps", type=int)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--frame-stack", type=int, choices=[1, 2, 4])
@@ -159,7 +164,9 @@ def main():
     if args.seed < 0 or args.seed not in config["seeds"]:
         parser.error(f"seed must be one of the configured paired training seeds: {config['seeds']}")
     config["seed"] = args.seed
-    if config["frame_stack"] in (1, 2, 4):
+    if config["algo"] == "recurrent_ppo":
+        config["experiment"] = "lstm"
+    elif config["frame_stack"] in (1, 2, 4):
         config["experiment"] = EXPERIMENTS[config["frame_stack"]]
     try:
         run = train(config, args.run_name or f"seed_{args.seed}")

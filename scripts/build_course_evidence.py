@@ -25,7 +25,9 @@ def main():
    run=ROOT/f'results/{g}/seed_{s}';model=ROOT/f'checkpoints/{g}/seed_{s}/final.zip'
    r={'experiment':g,'training_seed':s,'raw_records_present':(run/'status.json').exists(),'checkpoint_present':model.exists()}
    if model.exists():
-    r['sha256']=sha(model);summary=json.loads((run/'test/final/summary.json').read_text());assert r['sha256']==summary['model_sha256']
+    r['sha256']=sha(model);summary=json.loads((run/'test/final/summary.json').read_text())
+    if r['sha256'] != summary['model_sha256']:
+     raise ValueError(f'Checkpoint hash differs: {model}')
     import yaml
     cfg=yaml.safe_load((run/'config.yaml').read_text())
     m=load_model(model,cfg,device='cpu');r['load_verified']=True
@@ -36,8 +38,12 @@ def main():
       env=make_env(f'MiniGrid-DoorKey-{size}x{size}-v0',frame_stack=cfg['frame_stack'])
       rows=evaluate_policy(m,env,[20000,20001]);env.close()
       old=pd.read_csv(run/f'test/final/MiniGrid-DoorKey-{size}x{size}-v0_episodes.csv').iloc[:2]
+      if old.episode_seed.tolist() != [20000,20001] or [row['episode_seed'] for row in rows] != [20000,20001]:
+       raise ValueError(f'Replay seed or count differs: {run}, {size}x{size}')
       for row,record in zip(rows,old.to_dict('records')):
-       assert row['success']==record['success'] and row['steps']==record['steps'] and abs(row['return']-record['return'])<1e-6
+       if (row['success'] != record['success'] or row['steps'] != record['steps']
+           or not np.isclose(row['return'], record['return'], atol=1e-6, rtol=0)):
+        raise ValueError(f"Replay differs: {run}, {size}x{size}, seed {row['episode_seed']}")
       replays.append({'experiment':g,'seed':s,'size':size,'episodes':rows,'matches_recorded':True})
    inventory.append(r)
  (out/'inventory.json').write_text(json.dumps(inventory,indent=2));(out/'replay_checks.json').write_text(json.dumps(replays,indent=2))
@@ -84,6 +90,6 @@ def main():
  save('cases')
  (out/'cases.json').write_text(json.dumps(cases,indent=2))
  sources=[ref/'per_seed_metrics.csv',ref/'learning_curves.csv',ref/'paired_bootstrap_intervals.csv',ROOT/'results/analysis/course_delivery_20261104_lstm/per_seed_metrics.csv']
- (out/'provenance.json').write_text(json.dumps({'inputs':{str(p.relative_to(ROOT)):sha(p) for p in sources},'reference_scope':'Historical K=1/K=4 ten-seed summaries imported; raw seeds 3-9 unavailable locally','local_models_checked':sum(r['checkpoint_present'] for r in inventory),'replay_episodes':16,'case_selection':'First success and first failure by training seed and episode seed, each method, 8x8','case_source_scope':'Local original seeds 0-2; illustrative, not random sample'},indent=2))
+ (out/'provenance.json').write_text(json.dumps({'inputs':{str(p.relative_to(ROOT)):sha(p) for p in sources},'reference_scope':'Historical K=1/K=4 ten-seed summaries imported; raw seeds 3-9 unavailable locally','local_models_checked':sum(r['checkpoint_present'] for r in inventory),'replay_episodes':sum(len(check['episodes']) for check in replays),'case_selection':'First success and first failure by training seed and episode seed, each method, 8x8','case_source_scope':'Local original seeds 0-2; illustrative, not random sample'},indent=2))
  print(out)
 if __name__=='__main__':main()

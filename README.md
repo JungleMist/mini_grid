@@ -1,50 +1,44 @@
-# MiniGrid — Single-Frame / Four-Frame PPO
+# MiniGrid DoorKey：单帧 PPO、四帧 PPO 与循环 PPO
 
-根据 [项目 proposal](docs/AIAA%204220%20%E2%80%94%20MiniGrid%20Final%20Simulation%20Project%20Proposal.md) 实现的 AIAA 4220 baseline 与 K=4 improvement。
-提供训练、验证、独立测试、配对比较及轨迹诊断流水线；短程测试只验证工程正确性，不代表学习成功。正式实验需单独运行，改进效果属于待检验假设。
+AIAA 4220 项目研究局部观测下的短期历史与记忆。三种策略均在 DoorKey 6×6 上训练，并用固定地图种子在 6×6 和 8×8 上测试。主对照是单帧与四帧 PPO，CNN + LSTM 是使用相同训练预算的第三种方法。[项目 proposal](docs/AIAA%204220%20%E2%80%94%20MiniGrid%20Final%20Simulation%20Project%20Proposal.md)
 
 ## 目录与技术栈
 
-```text
-configs/             baseline.yaml / frame_stack.yaml（只在实验名称和 K 上不同）
-src/                 environments.py / feature_extractor.py / train_minigrid.py
-                     evaluate.py / compare.py / trajectories.py / metrics.py / visualize.py / experiment.py
-scripts/             run_baseline.sh / run_improved.sh / run_evaluation.sh
-results/             baseline/ / improved/ / figures/
-checkpoints/         <实验组>/<运行名称>/
-videos/              预留演示视频
-report/              验证记录及报告
-slides/              预留展示材料
-tests/               观测、重置、奖励、预算和训练/加载集成测试
-docs/                原始 proposal
-requirements.txt     直接依赖的精确版本
-```
+| 路径 | 用途 |
+|---|---|
+| `configs/` | 三种方法的 YAML 配置，以及两组 PPO 的扩展种子配置 |
+| `src/` | 环境封装、特征提取、训练、评估、配对比较和轨迹诊断 |
+| `scripts/` | 批量运行、证据汇总、报告与幻灯片制作、视频重放及打包 |
+| `results/`、`checkpoints/`、`videos/` | 本地运行记录、权重和视频。生成文件由 Git 忽略，复算历史结果需另备相应输入 |
+| `report/`、`slides/`、`delivery/` | 已提交的分析、课程报告、演示文稿及交付清单 |
+| `docs/`、`tests/` | 项目方案、课程模板与评分标准，以及实现和审计的回归测试 |
 
 Python 3.11 + PyTorch、MiniGrid **3.1.0**、Gymnasium、Stable-Baselines3、NumPy、Pandas、Matplotlib、TensorBoard；另用 PyYAML 读取配置。默认 CPU、单环境、单 PyTorch 线程，便于小型 CNN 的可复现运行。每次运行保存实际平台和所有安装包版本；不同硬件仍可能存在数值差异。
 
 ## 安装与快速检查
 
 ```bash
-# 使用 Python 3.11；macOS 自带的 Python 3.9 无法安装 MiniGrid 3.1.0。
+# 从仓库根目录运行。
 python3.11 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-lstm.txt
 python -m pytest -q
 ```
 
-若使用 uv：`uv venv --python 3.11 .venv`，再 `uv pip install --python .venv/bin/python -r requirements.txt`。
+完整安装使用 `requirements-lstm.txt`，其中包含基础依赖和 `sb3-contrib==2.7.0`。仅运行前馈 PPO 时可使用 `requirements.txt`。基础环境若使用 uv：`uv venv --python 3.11 .venv`，再 `uv pip install --python .venv/bin/python -r requirements.txt`。
 直接依赖已经固定；每次运行的 `environment.freeze.txt` 和 `runtime.json` 记录完整的实际依赖集合。正式实验应使用同一环境；跨平台安装时须重新核对 PyTorch 和驱动。
 `requirements-macos-arm64.lock.txt` 记录本次本机验证安装的全部精确依赖，可在 Python 3.11 / macOS ARM64 上用 `-r` 安装。它不是跨平台的 CUDA 锁文件。
 
 完整命令行短程检查（约束仍要求步数可整除 rollout 和验证间隔）：
 
 ```bash
+run_name="smoke_$(date +%Y%m%d_%H%M%S)"
 python src/train_minigrid.py --total-steps 128 --n-steps 32 --batch-size 16 \
-  --eval-interval 64 --eval-episodes 2 --run-name smoke_seed_0
-python src/evaluate.py --model checkpoints/baseline/smoke_seed_0/final.zip \
-  --run-dir results/baseline/smoke_seed_0 --episodes 2 --trajectories
-python src/visualize.py --run-dirs results/baseline/smoke_seed_0 \
-  --output-dir results/figures/smoke
+  --eval-interval 64 --eval-episodes 2 --run-name "$run_name"
+python src/evaluate.py --model "checkpoints/baseline/$run_name/final.zip" \
+  --run-dir "results/baseline/$run_name" --episodes 2 --trajectories
+python src/visualize.py --run-dirs "results/baseline/$run_name" \
+  --output-dir "results/figures/$run_name"
 ```
 
 短程命令必须使用独立运行名称。目录已存在会立即报错，防止混入旧结果；重新检查时更换名称。
@@ -67,9 +61,9 @@ bash scripts/run_baseline.sh
 这会使用 `.venv/bin/python`。可设置 `PYTHON_BIN=/absolute/path/to/python` 指定已安装相同依赖的解释器。
 正式运行名称默认为 `seed_0`、`seed_1`、`seed_2`。不自动恢复中断训练，因为 PPO 模型文件不包含完全可重放的环境与优化中间状态；中断记录保留为失败状态，应另命名后完整重跑。
 
-### 网络与参数冻结
+### 网络与超参数
 
-输入链：原始 7×7 局部字典观测 → `ImgObsWrapper` → `Monitor` → `DummyVecEnv` → `VecTransposeImage` → `(3,7,7)`。
+输入链：原始 7×7 局部字典观测 → `ImgObsWrapper` → `EpisodeOutcome` → `Monitor` → `DummyVecEnv` → `VecTransposeImage` → `(3,7,7)`。
 物体/颜色/状态符号值直接输入网络，**不除以 255**；不使用 RGB、全局地图、方向或 mission 作为额外输入，不做奖励塑形或奖励归一化。
 
 CNN 按 [MiniGrid 官方训练教程](https://minigrid.farama.org/content/training/)：
@@ -115,7 +109,7 @@ bash scripts/run_evaluation.sh improved
 训练和验证是两个独立环境，验证过程保留 Python/NumPy/PyTorch 训练 RNG 状态；验证交互不计入训练预算。
 原始任务的回合上限是 6×6 的 360 步与 8×8 的 640 步（`10 * size²`），本项目保留该差异并在评估摘要中记录。每个正式训练种子的 20×100 次验证最多还需 720,000 次环境交互，需单独预留评估耗时。
 
-训练种子是 0、1、2。最终测试固定 seeds **20000–20099**，每个模型分别在 6×6 和 8×8 上各测 100 回合。种子列表存入运行目录。回合种子互斥不保证布局互斥：有限地图空间可能重复，不能宣称这是严格未见布局测试。
+基础 K=1/K=4 配置使用训练种子 0–2，扩展对照和 LSTM 配置使用 0–9。最终测试固定 seeds **20000–20099**，每个模型分别在 6×6 和 8×8 上各测 100 回合。种子列表存入运行目录。回合种子互斥不保证布局互斥：有限地图空间可能重复，不能宣称这是严格未见布局测试。
 
 ```bash
 # 对三个已完成 baseline 的 final.zip 评估；两个地图自动使用相同观测封装。
@@ -184,7 +178,7 @@ python src/compare.py --validation-only \
 
 旧轨迹没有完整地图或阶段信息仍可参与量化比较；审计会注明无法绘制案例。可用 `evaluate.py --trajectories --output-dir <新的目录>` 补采，保持现有证据不被覆盖；核对模型哈希和回合列表后再归档为正式 `test/final` 输入。不要直接覆盖原测试目录。
 
-历史进展（2026-11-01）保留在执行记录中。当前（2026-11-04）已收到 K=1/K=4 十种子历史汇总以及 LSTM 十种子原始结果与 final.zip；本地重新审计的对照原始记录仍为两组各 seed 0–2。新增 seed 3–9 的原始目录及权重尚待定位。应报告每个种子与配对差值，不能把同一模型的 100 回合当成 100 个独立训练重复，也不能预设 H1–H3 成立。
+最终测试 CSV 和轨迹带有 `training_seed` 时，比较器核对它是否与运行目录一致。旧 CSV 缺少该列时，审计将文件名列入 `legacy_test_csvs_without_training_seed`。新生成的 `audit.json` 在 `output_sha256` 中记录逐种子表的 SHA256，供三方法比较导入时验证。
 
 ## 扩展训练与独立开发集诊断
 
@@ -204,18 +198,17 @@ python src/diagnose.py --model checkpoints/baseline/seed_0/final.zip \
 
 输出逐回合阶段指标、拾钥匙/开门/过门/到达终点的条件成功率、位置与曼哈顿距离分层、无状态变化动作比例、完整环境状态重复访问次数及有界轨迹案例。特权状态只用于离线诊断，不进入策略输入。完整环境状态重复不包含堆帧历史，不能独自证明策略死循环；曼哈顿距离也不是可行最短路径。
 
-当前部署位置、任务状态与复核方法见 `report/EXTENSION_EXECUTION_20261101.md`。
+扩展实验当时的部署与执行记录见 `report/EXTENSION_EXECUTION_20261101.md`。
 
-## LSTM 方法（本地实现，完整训练需手动启动）
+## LSTM 训练与三方法比较
 
-新增单帧 CNN + LSTM 的 Recurrent PPO，配置见 `configs/lstm.yaml`，本地运行与三方法比较见 [LSTM 实验说明](docs/LSTM_EXPERIMENT.md)。沿用十个训练种子、1M 步预算、原生奖励和评估种子；新增循环参数、耗时及依赖会记录进运行证据。
+循环 PPO 使用单帧 CNN 特征和独立的 actor、critic LSTM，各一层、隐藏宽度 128，配置见 `configs/lstm.yaml`，本地运行与三方法比较见 [LSTM 实验说明](docs/LSTM_EXPERIMENT.md)。沿用十个训练种子、1M 步预算、原生奖励和评估种子；新增循环参数、耗时及依赖会记录进运行证据。
 
 ```bash
-uv pip install --python .venv/bin/python -r requirements-lstm.txt
 bash scripts/run_lstm.sh
 ```
 
-LSTM 十种子结果及 final.zip 已回传并通过本地记录与模型哈希核验；当前状态见下方课程交付入口。LSTM 的性能优劣用于比较方法有效性，不能单独证明长期记忆是否必要。
+批处理依次训练种子 0–9，并对每个最终模型运行测试和开发集诊断。三方法比较使用同一训练种子配对，核对 LSTM 配置与跨种子的参数量。默认读取本地 LSTM 权重并校验 SHA256。转移记录时可加 `--records-only`，审计会标明仅核对训练摘要和测试摘要中的哈希。两种模式都校验历史对照表的哈希。对于早于输出哈希机制的已归档十种子对照，代码用 [交付清单](delivery/20261104/SHA256SUMS.json) 同时核对审计文件和逐种子表。
 
 ## 来源
 
@@ -226,11 +219,20 @@ LSTM 十种子结果及 final.zip 已回传并通过本地记录与模型哈希�
 
 Baseline / improvement 代码与文档由 Codex 辅助实现；最终成员贡献和 AI 使用声明需由团队按实际工作补全。
 
-## 2026 年 11 月 4 日课程交付
+## 已有结果与课程交付
 
-当前入口为 `delivery/20261104/README.md`。报告正文 6 页，参考文献及一页贡献/AI 附录另列；PPT 为 12 页主讲加 2 页备用，主讲预算合计 720 秒，问答另留 180 秒。视频按用户要求暂缓。课程模板/rubric、成员贡献与真实彩排仍需团队补充，材料尚不是完全可提交的终稿。
+十个训练种子的最终测试平均成功率如下。每个模型在每种尺寸上测试 100 回合。[实验分析](report/LSTM_RESULTS_20261103.md)
 
-本轮本地验证：52 tests passed；16 个 final 权重与测试记录 SHA256 一致且可加载，抽样 16 个回合重放一致。K=1/K=4 新增 seed 3–9 沿用已归档历史汇总，不声称已重新审计这些原始记录。需要补充运行产物时在聊天告知用户，不自行连接服务器。
+| 测试环境 | 单帧 PPO | 四帧 PPO | CNN + LSTM |
+|---|---:|---:|---:|
+| 6×6 | 81.1% | 87.2% | 57.7% |
+| 8×8 | 46.5% | 44.7% | 39.9% |
+
+四帧相对单帧的配对成功率差在两个尺寸上的 95% bootstrap 区间均跨零。本地保有 K=1/K=4 种子 0–2 和 LSTM 种子 0–9 的原始记录及最终权重。K=1/K=4 种子 3–9 的数值来自归档汇总，本地缺少这部分逐回合记录和权重。
+
+- 11 月 9 日版本提供课程模板版[报告](report/course_delivery_20261109/MiniGrid_Report.docx)和[演示文稿](slides/course_delivery_20261109/MiniGrid_Presentation.pptx)，两个目录均附 PDF。
+- 11 月 15 日生成的 58 秒演示视频位于本地 `videos/course_demo_20261115/MiniGrid_DoorKey_Demo.mp4`。重放与视频制作入口分别为 `scripts/render_door_key_demo.py` 和 `scripts/build_demo_video.py`。
+- 11 月 4 日的报告、幻灯片、核验清单和打包范围见[历史交付说明](delivery/20261104/README.md)。重建这一版归档可执行 `python scripts/package_course_delivery.py --output-dir delivery/review_NEW`。建议在具备相应权重和记录的工作区使用新目录。脚本会拒绝覆盖已有同名归档或清单。
 
 复算与重新生成（所有结果目录必须使用新名称）：
 
@@ -247,4 +249,4 @@ MPLCONFIGDIR=/private/tmp/minigrid-mpl .venv/bin/python scripts/build_course_evi
   --output-dir results/analysis/course_figures_NEW
 ```
 
-`build_course_evidence.py` 使用本轮冻结的 `course_delivery_20261104_lstm` 逐种子表和历史十种子对照，输入路径和哈希记在产物中。使用报告中完整三组数据需同时保留这些分析目录。报告制作脚本为 `scripts/build_course_report.py`，依赖 python-docx；PPT 制作脚本为 `scripts/course_deck/build_deck.mjs`，依赖 Codex bundled Artifact Tool。文档制作环境与训练环境分开，具体步骤见交付 README。
+`build_course_evidence.py` 使用本轮冻结的 `course_delivery_20261104_lstm` 逐种子表和历史十种子对照，部分冻结输入的路径和哈希记在 provenance.json 中。重放时逐回合核对种子、结果、步数与回报，计数取实际通过的回合数。使用报告中完整三组数据需同时保留这些分析目录。11 月 4 日版报告制作脚本为 `scripts/build_course_report.py`，依赖 python-docx；PPT 制作脚本为 `scripts/course_deck/build_deck.mjs`，依赖 Codex bundled Artifact Tool。文档制作环境与训练环境分开，具体步骤见交付 README。

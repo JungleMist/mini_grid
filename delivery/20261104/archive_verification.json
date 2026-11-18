@@ -1,0 +1,11 @@
+{
+  "zip_integrity": "passed",
+  "manifest_files_verified": 979,
+  "archive_sha256": "ac69ff36f4f9bd43a22cb05dce457155205d237e62408e27654d7504d9feeb3a",
+  "extracted_to": "/private/tmp/minigrid-course-review-jn9_oa_x",
+  "clean_directory_cli_training_steps": 128,
+  "final_model_load_and_2_episodes_per_size": "passed",
+  "figure_generation": "passed",
+  "interpreter": "Existing project venv, not a fresh dependency installation",
+  "package_missing_items": "See STATUS.md"
+}

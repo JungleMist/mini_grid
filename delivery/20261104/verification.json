@@ -1,0 +1,20 @@
+{
+  "tests": {
+    "passed": 52,
+    "warnings": 14,
+    "command": "MPLCONFIGDIR=/private/tmp/minigrid-mpl .venv/bin/python -m pytest -q"
+  },
+  "local_checkpoint_sha256_and_load": 16,
+  "selective_replay_episodes": 16,
+  "remote_operations": 0,
+  "full_training_runs": 0,
+  "report_main_pages": 6,
+  "report_total_pages": 8,
+  "presentation_main_slides": 12,
+  "backup_slides": 2,
+  "planned_talk_seconds": 720,
+  "question_seconds": 180,
+  "human_rehearsal_performed": false,
+  "fresh_environment_installation_performed": false,
+  "native_powerpoint_application_tested": false
+}

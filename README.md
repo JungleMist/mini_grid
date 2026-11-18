@@ -184,7 +184,7 @@ python src/compare.py --validation-only \
 
 旧轨迹没有完整地图或阶段信息仍可参与量化比较；审计会注明无法绘制案例。可用 `evaluate.py --trajectories --output-dir <新的目录>` 补采，保持现有证据不被覆盖；核对模型哈希和回合列表后再归档为正式 `test/final` 输入。不要直接覆盖原测试目录。
 
-截至 2026-11-01，本地已有两组各三个正式运行的日志、最终测试及六个已核验测试摘要哈希的 final.zip。新增训练种子正在独立服务器目录执行，不能把排队任务当成已完成实验。应报告每个种子与配对差值，不能把同一模型的 100 回合当成 100 个独立训练重复，也不能预设 H1–H3 成立。
+历史进展（2026-11-01）保留在执行记录中。当前（2026-11-04）已收到 K=1/K=4 十种子历史汇总以及 LSTM 十种子原始结果与 final.zip；本地重新审计的对照原始记录仍为两组各 seed 0–2。新增 seed 3–9 的原始目录及权重尚待定位。应报告每个种子与配对差值，不能把同一模型的 100 回合当成 100 个独立训练重复，也不能预设 H1–H3 成立。
 
 ## 扩展训练与独立开发集诊断
 
@@ -215,7 +215,7 @@ uv pip install --python .venv/bin/python -r requirements-lstm.txt
 bash scripts/run_lstm.sh
 ```
 
-本次没有连接服务器或启动完整训练。LSTM 的性能优劣用于比较方法有效性，不能单独证明长期记忆是否必要。
+LSTM 十种子结果及 final.zip 已回传并通过本地记录与模型哈希核验；当前状态见下方课程交付入口。LSTM 的性能优劣用于比较方法有效性，不能单独证明长期记忆是否必要。
 
 ## 来源
 
@@ -225,3 +225,26 @@ bash scripts/run_lstm.sh
 - [Stable-Baselines3 2.7.0 VecEnv 与 VecFrameStack](https://stable-baselines3.readthedocs.io/en/v2.7.0/guide/vec_envs.html)
 
 Baseline / improvement 代码与文档由 Codex 辅助实现；最终成员贡献和 AI 使用声明需由团队按实际工作补全。
+
+## 2026 年 11 月 4 日课程交付
+
+当前入口为 `delivery/20261104/README.md`。报告正文 6 页，参考文献及一页贡献/AI 附录另列；PPT 为 12 页主讲加 2 页备用，主讲预算合计 720 秒，问答另留 180 秒。视频按用户要求暂缓。课程模板/rubric、成员贡献与真实彩排仍需团队补充，材料尚不是完全可提交的终稿。
+
+本轮本地验证：52 tests passed；16 个 final 权重与测试记录 SHA256 一致且可加载，抽样 16 个回合重放一致。K=1/K=4 新增 seed 3–9 沿用已归档历史汇总，不声称已重新审计这些原始记录。需要补充运行产物时在聊天告知用户，不自行连接服务器。
+
+复算与重新生成（所有结果目录必须使用新名称）：
+
+```bash
+# 重审三种子原始对照
+.venv/bin/python src/compare.py --baseline-dir results/baseline \
+  --improved-dir results/improved --output-dir results/analysis/course_primary3_NEW
+# 重审十种子 LSTM，实际读取本地权重
+.venv/bin/python src/compare_lstm.py \
+  --reference-dir results/analysis/paired_extension_20261101/comparison_cumulative10 \
+  --output-dir results/analysis/course_lstm_NEW
+# 从本轮冻结数据重建主表、学习曲线和四条轨迹，同时核验权重与抽样重放
+MPLCONFIGDIR=/private/tmp/minigrid-mpl .venv/bin/python scripts/build_course_evidence.py \
+  --output-dir results/analysis/course_figures_NEW
+```
+
+`build_course_evidence.py` 使用本轮冻结的 `course_delivery_20261104_lstm` 逐种子表和历史十种子对照，输入路径和哈希记在产物中。使用报告中完整三组数据需同时保留这些分析目录。报告制作脚本为 `scripts/build_course_report.py`，依赖 python-docx；PPT 制作脚本为 `scripts/course_deck/build_deck.mjs`，依赖 Codex bundled Artifact Tool。文档制作环境与训练环境分开，具体步骤见交付 README。

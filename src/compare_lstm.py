@@ -20,7 +20,7 @@ from src.experiment import ROOT, load_config, validate_config, write_json
 from src.metrics import learning_metrics
 
 
-def compare_lstm(reference_dir, lstm_dir, output_dir):
+def compare_lstm(reference_dir, lstm_dir, output_dir, *, records_only=False):
     reference_dir, lstm_dir, output_dir = map(Path, (reference_dir, lstm_dir, output_dir))
     if output_dir.exists():
         raise FileExistsError(output_dir)
@@ -48,6 +48,8 @@ def compare_lstm(reference_dir, lstm_dir, output_dir):
                 "LSTM and declared PPO controls differ")
         require(inputs.json(run / "status.json") == {"status": "complete", "environment_steps": 1000000},
                 "Incomplete LSTM training")
+        require(inputs.json(run / "evaluation_seeds.json") ==
+                {"validation": VALIDATION_SEEDS, "test": TEST_SEEDS}, "Evaluation seed lists differ")
         runtime = inputs.json(run / "runtime.json")
         packages = {re.sub(r"[-_.]+", "-", name).lower(): version
                     for name, version in runtime["packages"].items()}
@@ -70,15 +72,21 @@ def compare_lstm(reference_dir, lstm_dir, output_dir):
         require(summary["training_seed"] == seed and summary["environment_steps"] == 1000000
                 and Path(summary["final_checkpoint"]).name == "final.zip", "Not a final training summary")
         check_values(summary, learning_metrics(curve.to_dict("records")), str(run))
-        check_values(summary["final_validation"], curve.iloc[-1].to_dict(), str(run))
+        final_validation = {key: None if pd.isna(value) else value
+                            for key, value in curve.iloc[-1].to_dict().items()}
+        check_values(summary["final_validation"], final_validation, str(run))
         test = inputs.json(run / "test/final/summary.json")
         require(test["training_seed"] == seed and test["environment_steps"] == 1000000
                 and test["frame_stack"] == 1 and test["deterministic"] is True
                 and test["episode_seeds"] == TEST_SEEDS, "Final test identity differs")
         model = lstm_dir.parent.parent / "checkpoints/lstm" / run.name / "final.zip"
-        weight_hash = hashlib.sha256(model.read_bytes()).hexdigest()
-        inputs.hashes[str(model.resolve())] = weight_hash
-        require(weight_hash == test["model_sha256"] == summary["final_model_sha256"], "Weight binding differs")
+        recorded_hash = summary["final_model_sha256"]
+        require(isinstance(recorded_hash, str) and re.fullmatch(r"[0-9a-f]{64}", recorded_hash)
+                and recorded_hash == test["model_sha256"], "Weight binding differs")
+        if not records_only:
+            weight_hash = hashlib.sha256(model.read_bytes()).hexdigest()
+            inputs.hashes[str(model.resolve())] = weight_hash
+            require(weight_hash == recorded_hash, "Weight binding differs")
         records.append({"experiment": "lstm", "training_seed": seed, "split": "validation",
                         **curve.iloc[-1].to_dict(), **learning_metrics(curve.to_dict("records")),
                         "policy_parameters": runtime["policy_parameters"],
@@ -110,6 +118,8 @@ def compare_lstm(reference_dir, lstm_dir, output_dir):
     table.groupby(["experiment", "split"])[metrics].agg(["mean", "std", "count"]).to_csv(output_dir / "aggregate_metrics.csv")
     pd.DataFrame(paired).to_csv(output_dir / "paired_summary.csv", index=False)
     write_json(output_dir / "audit.json", {"input_sha256": inputs.hashes, "training_seeds": seeds,
+        "weight_verification": "recorded_hash_consistency_only" if records_only else "local_checkpoint_sha256",
+        "warnings": ["Checkpoints were not read; recorded hashes agree but weights and inference are unverified."] if records_only else [],
         "reference_mode": "Imported audited summary; historical raw inputs are not revalidated by this command.",
         "interpretation": "Performance compares methods; it does not identify long-term memory necessity. Capacity/optimization differ. Bootstrap resamples training seeds; small-sample and multiple-metric limits apply."})
     return output_dir
@@ -120,8 +130,10 @@ def main():
     parser.add_argument("--reference-dir", type=Path, required=True)
     parser.add_argument("--lstm-dir", type=Path, default=ROOT / "results/lstm")
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--records-only", action="store_true",
+                        help="Validate transferred records without reading checkpoints; audit marks weights unverified")
     args = parser.parse_args()
-    print(compare_lstm(args.reference_dir, args.lstm_dir, args.output_dir))
+    print(compare_lstm(args.reference_dir, args.lstm_dir, args.output_dir, records_only=args.records_only))
 
 
 if __name__ == "__main__":

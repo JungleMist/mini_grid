@@ -14,7 +14,7 @@ from src.experiment import ROOT, load_config, write_json
 from src.metrics import episode_metrics, learning_metrics
 
 
-def fixture(tmp_path):
+def fixture(tmp_path, failed_seed=None):
     reference = tmp_path / "reference"
     rows = []
     metrics = {"success_rate": 1.0, "mean_return": .95, "median_successful_steps": 20.0,
@@ -35,12 +35,16 @@ def fixture(tmp_path):
         config["seed"] = seed
         (run / "config.yaml").write_text(yaml.safe_dump(config))
         write_json(run / "status.json", {"status": "complete", "environment_steps": 1000000})
+        write_json(run / "evaluation_seeds.json", {"validation": list(range(10000, 10100)),
+                                                   "test": list(range(20000, 20100))})
         write_json(run / "runtime.json", {"packages": {"stable_baselines3": "2.7.0", "sb3_contrib": "2.7.0"},
             "device": "cpu", "observation_shape": [3, 7, 7], "algorithm": "recurrent_ppo",
             "recurrent_parameters": 264192, "policy_parameters": 431288})
         def episodes(start, max_steps):
-            return [{"episode": i, "episode_seed": start + i, "training_seed": seed, "success": True,
-                "terminated": True, "truncated": False, "steps": 20, "return": 1 - .9 * 20 / max_steps}
+            success = seed != failed_seed
+            return [{"episode": i, "episode_seed": start + i, "training_seed": seed, "success": success,
+                "terminated": success, "truncated": not success,
+                "steps": 20 if success else max_steps, "return": 1 - .9 * 20 / max_steps if success else 0.0}
                 for i in range(100)]
         curve = []
         for step in CHECKPOINTS:
@@ -82,4 +86,21 @@ def test_three_method_comparison_and_tampered_weights(tmp_path):
     (tmp_path / "checkpoints/lstm/seed_0/final.zip").write_bytes(b"tampered")
     with pytest.raises(ValueError, match="Weight binding"):
         compare_lstm(reference, runs, tmp_path / "rejected")
+    assert not (tmp_path / "rejected").exists()
+
+
+def test_records_only_requires_consistent_recorded_hashes(tmp_path):
+    reference, runs = fixture(tmp_path, failed_seed=1)
+    for weight in (tmp_path / "checkpoints").rglob("final.zip"):
+        weight.unlink()
+    output = compare_lstm(reference, runs, tmp_path / "records", records_only=True)
+    audit = json.loads((output / "audit.json").read_text())
+    assert audit["weight_verification"] == "recorded_hash_consistency_only"
+    assert audit["warnings"]
+    summary_path = runs / "seed_0/test/final/summary.json"
+    summary = json.loads(summary_path.read_text())
+    summary["model_sha256"] = "0" * 64
+    write_json(summary_path, summary)
+    with pytest.raises(ValueError, match="Weight binding"):
+        compare_lstm(reference, runs, tmp_path / "rejected", records_only=True)
     assert not (tmp_path / "rejected").exists()

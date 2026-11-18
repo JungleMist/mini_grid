@@ -226,3 +226,10 @@ def test_comparison_loads_diagnostics_and_selects_ordered_cases(experiment, monk
     assert cases["missing_diagnostics"] == 200
     assert cases["available_failures"] == cases["available_successes"] == 50
     assert (output / "trajectories_baseline_6x6.png").stat().st_size > 0
+
+
+def test_rejects_mislabelled_test_episodes(experiment):
+    path = experiment / "baseline/seed_0/test/final" / f"{ENV_IDS[0]}_episodes.csv"
+    pd.read_csv(path).assign(training_seed=9).to_csv(path, index=False)
+    with pytest.raises(ValueError, match="test training seed differs"):
+        compare(experiment)

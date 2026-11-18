@@ -151,6 +151,7 @@ def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False, 
     inputs = Inputs()
     all_curves, per_seed, runtime_records, trajectory_sets, warnings = [], [], [], {}, []
     reference_config = reference_packages = None
+    missing_test_seed_labels = []
     verified_models = []
     for name, stack, seed, run in runs:
         context = str(run)
@@ -243,6 +244,10 @@ def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False, 
                 f"{context}: both final test environments are required")
         for env_id, max_steps, split in zip(ENV_IDS, (360, 640), ("6x6", "8x8")):
             episodes = inputs.csv(test_dir / f"{env_id}_episodes.csv")
+            if "training_seed" in episodes:
+                require(episodes.training_seed.eq(seed).all(), f"{context}/{env_id}: test training seed differs")
+            else:
+                missing_test_seed_labels.append(str(test_dir / f"{env_id}_episodes.csv"))
             metrics = verify_episodes(episodes, TEST_SEEDS, max_steps, f"{context}/{env_id}")
             result = next(r for r in results if r["env_id"] == env_id)
             check_values(result, {**metrics, "environment_max_steps": max_steps,
@@ -256,6 +261,7 @@ def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False, 
                 require(isinstance(records, list), f"{path}: expected episode list")
                 verify_episodes(pd.DataFrame(records), TEST_SEEDS, max_steps, str(path))
                 for raw, row in zip(episodes.to_dict("records"), records):
+                    require(row.get("training_seed", seed) == seed, f"{path}: trajectory training seed differs")
                     check_values(row, {key: raw[key] for key in EPISODE_COLUMNS}, str(path))
             for row in records:
                 row["training_seed"] = seed
@@ -294,6 +300,8 @@ def compare_runs(baseline_dir, improved_dir, output_dir, validation_only=False, 
     audit = {"mode": "validation_only" if validation_only else "final_test_comparison",
              "training_seeds": list(training_seeds), "budget": 1000000, "auc_interval": [50000, 1000000],
              "key_package_versions": reference_packages, "runtime_records": runtime_records,
+             "legacy_test_csvs_without_training_seed": missing_test_seed_labels,
+             "output_sha256": {"per_seed_metrics.csv": hashlib.sha256((output_dir / "per_seed_metrics.csv").read_bytes()).hexdigest()},
              "verified_local_models": verified_models, "warnings": warnings,
              "trajectory_cases": case_audit, "input_sha256": inputs.hashes,
              "interpretation": f"Mean and sample SD use {len(training_seeds)} training seeds. No improvement or causality is presumed."}

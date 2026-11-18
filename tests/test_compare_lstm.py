@@ -27,6 +27,7 @@ def fixture(tmp_path, failed_seed=None):
     reference.mkdir()
     pd.DataFrame(rows).to_csv(reference / "per_seed_metrics.csv", index=False)
     write_json(reference / "audit.json", {"training_seeds": list(range(10)), "mode": "final_test_comparison",
+        "output_sha256": {"per_seed_metrics.csv": hashlib.sha256((reference / "per_seed_metrics.csv").read_bytes()).hexdigest()},
         "budget": 1000000, "warnings": [], "key_package_versions": {"stable-baselines3": "2.7.0"}})
     for seed in range(10):
         run = tmp_path / f"results/lstm/seed_{seed}"
@@ -104,3 +105,18 @@ def test_records_only_requires_consistent_recorded_hashes(tmp_path):
     with pytest.raises(ValueError, match="Weight binding"):
         compare_lstm(reference, runs, tmp_path / "rejected", records_only=True)
     assert not (tmp_path / "rejected").exists()
+
+
+def test_reference_binding_and_architecture(tmp_path):
+    reference, runs = fixture(tmp_path)
+    output = tmp_path / "comparison"
+    config_path = runs / "seed_1/config.yaml"
+    config = load_config(config_path)
+    config["recurrent"]["lstm_hidden_size"] *= 2
+    config_path.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="architecture differs"):
+        compare_lstm(reference, runs, output)
+    metrics = reference / "per_seed_metrics.csv"
+    metrics.write_bytes(metrics.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="Reference metrics hash"):
+        compare_lstm(reference, runs, output)

@@ -31,11 +31,24 @@ def compare_lstm(reference_dir, lstm_dir, output_dir, *, records_only=False):
             and audit["budget"] == 1000000 and not audit["warnings"],
             "Reference must be an audited, warning-free ten-seed final comparison")
     reference = inputs.csv(reference_dir / "per_seed_metrics.csv")
+    filename = "per_seed_metrics.csv"
+    expected_hash = audit.get("output_sha256", {}).get(filename)
+    if expected_hash is None:
+        # The archived comparison predates output hashes. Its delivery manifest binds both files.
+        archive = "results/analysis/paired_extension_20261101/comparison_cumulative10"
+        manifest = inputs.json(ROOT / "delivery/20261104/SHA256SUMS.json")
+        require(inputs.hashes[str((reference_dir / "audit.json").resolve())] == manifest[f"{archive}/audit.json"],
+                "Unbound reference audit; regenerate the PPO comparison")
+        expected_hash = manifest[f"{archive}/{filename}"]
+    require(inputs.hashes[str((reference_dir / filename).resolve())] == expected_hash,
+            "Reference metrics hash differs")
     for name in ("baseline", "improved"):
         for split in ("validation", "6x6", "8x8"):
             group = reference[(reference.experiment == name) & (reference.split == split)]
             require(sorted(group.training_seed.tolist()) == seeds, "Incomplete reference seed pairs")
     controls = load_config(ROOT / "configs/extension_baseline.yaml")
+    recurrent_config = load_config(ROOT / "configs/lstm.yaml")["recurrent"]
+    parameter_counts = None
     records = reference.to_dict("records")
     for seed in seeds:
         run = lstm_dir / f"seed_{seed}"
@@ -50,7 +63,12 @@ def compare_lstm(reference_dir, lstm_dir, output_dir, *, records_only=False):
                 "Incomplete LSTM training")
         require(inputs.json(run / "evaluation_seeds.json") ==
                 {"validation": VALIDATION_SEEDS, "test": TEST_SEEDS}, "Evaluation seed lists differ")
+        require(config["recurrent"] == recurrent_config, "LSTM architecture differs")
         runtime = inputs.json(run / "runtime.json")
+        counts = (runtime["policy_parameters"], runtime["recurrent_parameters"])
+        if parameter_counts is None:
+            parameter_counts = counts
+        require(counts == parameter_counts, "LSTM parameter counts differ across seeds")
         packages = {re.sub(r"[-_.]+", "-", name).lower(): version
                     for name, version in runtime["packages"].items()}
         for package, version in audit["key_package_versions"].items():

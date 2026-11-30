@@ -219,7 +219,67 @@ bash scripts/run_lstm.sh
 
 Baseline / improvement 代码与文档由 Codex 辅助实现；最终成员贡献和 AI 使用声明需由团队按实际工作补全。
 
-## 已有结果与课程交付
+## 24GB Linux 复跑与结果核验
+
+最新版报告提供 [PDF](report/course_delivery_20261130/MiniGrid_Report.pdf) 和[可编译的 LaTeX 源码与图表](report/course_delivery_20261130/)。
+
+LaTeX 报告使用 24GB Linux 服务器的单帧和四帧 PPO 结果。训练代码快照为 `23673dfb45f2124ec1cdcb086eaf776540fe5ce1`。主实验比较种子 0–2，扩展纳入种子 0–9。训练在 CPU 上进行，每个任务使用一个 PyTorch 线程。原始测试使用重置种子 20000–20099，另用 40000–40499 对同一批最终权重做预留测试。
+
+### 数据与审计记录
+
+随课程材料单独交付的 `MiniGrid_24GB_复跑证据.zip` 的 SHA-256 为 `a02ee4b6037c1358a7be0a93e788952ed95536a691971e0bd23852671c48d97b`。下列路径以该压缩包的解压目录为根。
+
+| 路径 | 内容 |
+|---|---|
+| `campaign.json` | 运行状态、训练代码版本、预算及评估种子 |
+| `results/{baseline,improved}/seed_*/` | 运行配置、`environment.freeze.txt`、`runtime.json`、每个检查点的验证回合及 `test/final/` 中的最终测试回合 |
+| `checkpoints/{baseline,improved}/seed_*/final.zip` | 两组共 20 个最终权重 |
+| `analysis/per_seed_metrics.csv`、`analysis/paired_cohort_summary.csv` | 逐种子指标、配对差值及区间 |
+| `reserved_500/` | 500 个预留重置种子上的逐回合结果、统计及审计 |
+| `original_linux/`、`analysis/same_seed_repeat_audit.json` | 同种子比较的原始记录和六个运行对的核验结果 |
+| `replication_tools/` | 批量复跑、预留评估、配对汇总及核验脚本 |
+
+同种子审计核对两组种子 0–2 的训练配置、依赖、源码哈希、120 个定期检查点、6 个最终状态、12,000 条验证回合记录及 1,200 条最终测试轨迹。重新核验全部模型状态与动作序列时，需要审计 JSON 的 `reference_run` 和 `candidate_run` 指向的完整运行目录，包含周期权重及完整轨迹。
+
+### 重跑命令
+
+在训练代码快照的独立 checkout 中，按归档的 `runtime.json` 和 `environment.freeze.txt` 建立 Linux 环境，激活该环境后运行以下命令。将 `evidence_dir` 设置为证据归档的解压路径。训练和评估输出使用新目录。
+
+```bash
+evidence_dir=/absolute/path/to/unpacked-linux-evidence
+revision=23673dfb45f2124ec1cdcb086eaf776540fe5ce1
+workers=20
+
+# 训练两组种子 0–9，并在每个权重上完成原始最终测试。
+python "$evidence_dir/replication_tools/run_minigrid_repeats.py" . \
+  --source-revision "$revision" --workers "$workers"
+
+analysis_dir=results/analysis/linux_10_seed_replication
+python src/compare.py --training-seeds 0 1 2 3 4 5 6 7 8 9 \
+  --output-dir "$analysis_dir"
+python "$evidence_dir/replication_tools/summarize_minigrid_repeats.py" \
+  "$analysis_dir/paired_differences.csv" "$analysis_dir/paired_cohort_summary.csv"
+
+# 在 6×6 和 8×8 上各评估 500 个预留重置种子。
+python "$evidence_dir/replication_tools/run_minigrid_holdout.py" . reserved_500 \
+  --workers "$workers"
+python "$evidence_dir/replication_tools/audit_minigrid_holdout.py" . reserved_500 \
+  "$analysis_dir/paired_differences.csv" reserved_500/analysis
+```
+
+如需单独重跑课程规定的三对种子，可以使用 `scripts/run_baseline.sh` 和 `scripts/run_improved.sh` 训练，再用 `scripts/run_evaluation.sh baseline` 和 `scripts/run_evaluation.sh improved` 做两组最终测试。
+
+如需对照完整的原始 24GB Linux 记录，令 `original_run_dir` 指向包含原始 `results/` 和 `checkpoints/` 的目录，在新复跑的仓库根目录运行以下命令。
+
+```bash
+original_run_dir=/absolute/path/to/original-linux-run
+python "$evidence_dir/replication_tools/audit_minigrid_repeats.py" . \
+  --original "$original_run_dir" --external-both --output same_seed_audit.json
+```
+
+Chenhui LIU 负责实验复跑及数据分析。正式提交版本或归档标识待团队确认。
+
+## 历史结果与课程交付
 
 十个训练种子的最终测试平均成功率如下。每个模型在每种尺寸上测试 100 回合。[实验分析](report/LSTM_RESULTS_20261103.md)
 

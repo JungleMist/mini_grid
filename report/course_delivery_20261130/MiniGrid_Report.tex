@@ -1,0 +1,311 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[letterpaper,top=0.88in,bottom=0.85in,left=0.97in,right=0.97in]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{Navy}{HTML}{162D46}
+\definecolor{Slate}{HTML}{45566A}
+\hypersetup{pdftitle={Does Four-Frame History Improve DoorKey Navigation?},
+  pdfsubject={AIAA 4220 MiniGrid final simulation project}}
+\titleformat{\section}{\Large\bfseries\color{Navy}}{\thesection.}{0.55em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{Navy}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.13em}{0.45em}
+\titlespacing*{\subsection}{0pt}{0.85em}{0.32em}
+\captionsetup{skip=5pt,hypcap=false}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.46em}
+\setlength{\headheight}{14pt}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.13}
+\raggedbottom
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{Slate}AIAA 4220 \enspace\textbar\enspace Final Simulation Project}
+\fancyhead[R]{\small\color{Slate}MiniGrid}
+\fancyfoot[R]{\small\color{Slate}\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\memberone}{Chenhui LIU}
+\newcommand{\membertwo}{Junhang SU}
+\newcommand{\revision}{\texttt{23673df}}
+\input{tables/primary.tex}
+\input{tables/expanded.tex}
+\input{tables/seeds.tex}
+\newcommand{\casefigure}[3]{%
+  \begin{minipage}{\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{#1}
+    \captionof{figure}{#2}
+    \label{#3}
+  \end{minipage}}
+
+\begin{document}
+
+{\color{Navy}\LARGE\bfseries Does Four-Frame History Improve DoorKey Navigation?\par}
+\vspace{0.48em}
+{\color{Slate}Baseline reproduction and controlled intervention on 24GB Linux\par}
+
+\vspace{0.32em}
+{\small
+\noindent
+\begin{tabularx}{\linewidth}{@{}p{0.23\linewidth}Y@{}}
+\toprule
+Selected track & MiniGrid DoorKey \\
+Team members & \memberone \quad \membertwo \\
+Primary metric & Share of final \(6\times6\) test episodes that reach the goal \\
+Code and evidence & \href{https://github.com/JungleMist/mini_grid/blob/main/README.md}{Project README} and 24GB Linux reproduction archive \cite{evidence} \\
+Software snapshot & MiniGrid 3.1.0, SB3 2.7.0, PyTorch 2.7.1, training revision \revision \\
+\bottomrule
+\end{tabularx}\par
+}
+
+\section*{Abstract}
+
+We tested whether four recent observations improve sparse-reward navigation in MiniGrid DoorKey. A single-frame proximal policy optimization (PPO) agent and a frame-stacked PPO agent each trained on \(6\times6\) for one million environment steps per seed. The final policies were evaluated deterministically on matched reset seeds in \(6\times6\) and zero-shot \(8\times8\). On the prescribed three pairs, mean \(6\times6\) success was \(95.0\%\) for single-frame PPO and \(96.7\%\) for four-frame PPO, a paired gain of \(1.7\) percentage points (sample standard deviation \(8.1\)). Mean transfer success was \(50.7\%\) and \(44.0\%\), respectively. An independent same-host rerun matched the policy parameters, optimizer states, and evaluation trajectories of all six runs. Across ten training pairs, four frames reduced mean \(8\times8\) success by \(19.3\) points on the original test and \(16.2\) points on 500 reserved resets per policy and size. The reserved-test 95\% paired bootstrap interval was \([-33.3,+1.0]\) points. Under this Linux setup and budget, the small three-seed endpoint gain did not persist in the expanded comparison, and transfer outcomes varied substantially across training seeds.
+
+\section{Problem and hypothesis}
+
+The agent must collect a key, open a locked door, and reach a goal within the episode horizon \cite{doorkey}. Each observation is a local \(7\times7\) symbolic image of object, color, and state codes. Seven discrete actions turn left, turn right, move forward, pick up, drop, toggle, or signal done. Reaching the goal terminates the episode and earns positive native reward. The primary metric is the fraction of final \(6\times6\) test episodes that reach the goal. We hypothesized that four recent frames would resolve some ambiguous local views and raise the mean final \(6\times6\) success rate relative to a single frame.
+
+\section{Baseline reproduction}
+
+\subsection{Baseline method}
+
+We adapted the official MiniGrid Stable-Baselines3 tutorial to the assigned DoorKey environment \cite{tutorial,ppo,sb3}. \texttt{ImgObsWrapper} selects the image and the pipeline transposes it to \(3\times7\times7\). Three \(2\times2\) convolutions with ReLU activations and 16, 32, and 64 output channels feed 128 features. The actor and critic use separate two-layer heads with 64 units per layer. The symbolic channel values are passed to the encoder without pixel normalization. PPO uses a learning rate of \(3\times10^{-4}\), discount \(\gamma=0.99\), GAE \(\lambda=0.95\), clip range 0.2, ten epochs per rollout, and zero entropy coefficient. A successful episode of length \(t\) earns \(1-0.9t/H\) for horizon \(H\). The return is zero on failure.
+
+\clearpage
+
+\subsection{Reproduction setup and sanity checks}
+
+The tutorial provides the feature extractor and PPO pipeline. We retain the assigned DoorKey task and set rollout and minibatch sizes to 2,000 and 100 in both arms. These sizes align complete updates with the prescribed 50,000-step checkpoints and exactly 1,000,000 training steps per policy.
+
+{\small
+\noindent
+\begin{tabularx}{\linewidth}{@{}p{0.25\linewidth}Y@{}}
+\toprule
+Setting & Value \\
+\midrule
+Environment/config & Train and validate on \texttt{MiniGrid-DoorKey-6x6-v0}. The final tests use the same task and \texttt{MiniGrid-DoorKey-8x8-v0} for zero-shot transfer. \\
+Algorithm/controller & Stable-Baselines3 PPO with the tutorial CNN. The baseline uses \(K=1\) and the modification uses \(K=4\). \\
+Training/data budget & 1,000,000 training environment steps per method and seed. Save a checkpoint and validate every 50,000 steps, for 20 checkpoints per run. \\
+Seeds/episode sets & Paired training seeds 0--2 for the required comparison and 0--9 for the extension. Reset seeds are 10000--10099 for validation, 20000--20099 for the original final test, and 40000--40499 for the reserved test. \\
+Evaluation episodes & 100 episodes per validation checkpoint on \(6\times6\). Final evaluation uses deterministic actions and 100 original plus 500 reserved episodes per policy and map size. \\
+Hardware & 24GB server, Intel Xeon Platinum 8352V, Linux x86-64 (kernel 5.15.0-140). CPU training and one PyTorch thread per job. \\
+Key versions/commit & Python 3.11.18, MiniGrid 3.1.0, Gymnasium 1.2.0, SB3 2.7.0, PyTorch 2.7.1, NumPy 2.2.6, and Git revision \revision. The evidence archive records the full dependency versions and source hashes \cite{evidence}. \\
+\bottomrule
+\end{tabularx}\par
+}
+
+The audit matched the original 24GB run to an independent rerun for each method and seed 0--2, using identical configurations, dependency freezes, and source hashes. Across the six run pairs, all 120 periodic checkpoints and six final states agreed at the policy and optimizer level. The corresponding 12,000 validation episode records and 1,200 final test trajectories agreed exactly \cite{evidence}.
+
+\subsection{Reproduction result}
+
+The three baseline seeds reached 99\%, 96\%, and 90\% final success on \(6\times6\), and 50\%, 81\%, and 21\% on \(8\times8\). The reruns matched these seed-level results. Figure~\ref{fig:learning} gives the validation histories for all six policies in this comparison.
+
+\casefigure{figures/validation_primary.pdf}{Validation on \(6\times6\). The thin dashed, dash-dotted, and dotted traces show seeds 0, 1, and 2. Solid lines are means and shading is one sample SD clipped to 0--100\%. Each checkpoint evaluates 100 matched resets. The gray horizontal line marks 80\% success.}{fig:learning}
+
+\clearpage
+
+\section{Proposed modification}
+
+At each step, \(K=4\) concatenates the four most recent symbolic images along the channel dimension, ordered from oldest to newest. At reset it clears the history and pads missing frames with zeros. Recent changes in the view can reveal motion and interaction history that a single observation omits. Both policies use the same underlying observation stream, reward, PPO hyperparameters, and evaluation code.
+
+\subsection{Implementation difference}
+
+{\small
+\noindent
+\begin{tabularx}{\linewidth}{@{}lYY@{}}
+\toprule
+Component & \(K=1\), baseline & \(K=4\), frame stack \\
+\midrule
+Input and history & \(3\times7\times7\), current image & \(12\times7\times7\), four recent images \\
+Policy parameters & 167,096 & 167,672 \\
+Reward and optimization & Native DoorKey reward and PPO & Same reward and PPO \\
+\bottomrule
+\end{tabularx}\par
+}
+The wider input adds 576 first-layer weights, so the experiment measures the combined intervention.
+
+\section{Experimental protocol}
+
+Each arm trains on \(6\times6\) for exactly 1,000,000 environment steps per seed. The required comparison uses paired training seeds 0--2. The extension adds seeds 3--9 under the same protocol. Evaluation loads \texttt{final.zip} at the budget endpoint and uses deterministic actions. The native horizons are 360 steps on \(6\times6\) and 640 on \(8\times8\). The frozen policies transfer directly to \(8\times8\).
+
+{\small
+\noindent
+\begin{tabularx}{\linewidth}{@{}l l Y@{}}
+\toprule
+Evaluation set & Reset seeds & Episodes and scope \\
+\midrule
+Validation & 10000--10099 & 100 per checkpoint on \(6\times6\), every 50,000 training steps. \\
+Original final test & 20000--20099 & 100 per policy and size, at the final checkpoint. \\
+Reserved final test & 40000--40499 & 500 per policy and size, using the same 20 frozen final policies. \\
+\bottomrule
+\end{tabularx}\par
+}
+
+The two methods share the reset list in each comparison. The validation environment is separate and evaluation preserves the training random number generator states. Validation interactions are outside the training budget. The endpoint and shared hyperparameters are fixed for all comparisons.
+
+Three-seed summaries use sample SD across training seeds. Ten-seed intervals use 20,000 percentile bootstrap draws of paired training seeds with bootstrap seed 20261101. Success rates and returns are calculated per policy, then averaged across training seeds. For episode length, we take a median over successful episodes within each policy before averaging the medians. The normalized validation AUC is the trapezoidal integral of success from 50,000 to 1,000,000 steps divided by the interval length. The first-80\% metric is the earliest checkpoint at or above the threshold. A seed that never reaches the threshold has an undefined time and contributes to the reported reach count. Wall time covers steps through the training endpoint, including checkpoints and periodic validation.
+
+\clearpage
+
+\section{Results}
+
+\subsection{Required three-seed comparison}
+
+Final \(6\times6\) success was 95.0\% for the baseline and 96.7\% for four-frame PPO. The \textbf{paired gain of 1.7 percentage points} had a sample SD of 8.1 points. The individual differences were \(-7\), \(+3\), and \(+9\) points. On \(8\times8\) the mean difference was \(-6.7\) points with a sample SD of 29.5 points.
+
+\begin{minipage}{\linewidth}
+\centering
+\small
+\captionof{table}{Required Linux comparison. Entries show mean \(\pm\) sample SD across seeds 0--2. Each final success and return uses 100 episodes per policy and size.}
+\label{tab:primary}
+\begin{tabularx}{\linewidth}{@{}Ycc@{}}
+\toprule
+Metric & \(K=1\) & \(K=4\) \\
+\midrule
+\primaryrows
+\bottomrule
+\end{tabularx}
+\end{minipage}
+
+All three seeds reached 80\% in both arms. The first crossings for \(K=1\) were 100k, 100k, and 150k steps. For \(K=4\) they were 850k, 250k, and 250k. Thus the modest endpoint difference coincided with a longer time to the validation threshold in all three pairs and a lower mean validation AUC for the stacked policy. Wall times are descriptive because the jobs shared server resources.
+
+On the larger map, the paired success differences were \(-36\), \(-7\), and \(+23\) points. Successful four-frame episodes took more steps on average across the seed-level medians. The large spread relative to the mean motivates the additional training seeds in Section~\ref{sec:extension}.
+
+\clearpage
+
+\subsection{Ten-seed extension and reserved final test}
+\label{sec:extension}
+
+Over ten training pairs, the mean \(6\times6\) difference was \(-7.0\) points on the original final test and \(-8.2\) points on the reserved resets. Both 95\% paired intervals spanned zero. Four frames improved seven pairs on the original test and six on the reserved test. The large loss on seed 7, which reached 0\% with four frames on both tests, contributed most to the negative mean.
+
+\begin{minipage}{\linewidth}
+\centering
+\small
+\captionof{table}{Final success across seeds 0--9. The arm means are percentages. The paired difference (four-frame minus single-frame) and its 95\% percentile bootstrap interval are in percentage points. Each test uses the indicated number of resets per policy and size.}
+\label{tab:expanded}
+\begin{tabularx}{\linewidth}{@{}Ylrrrr@{}}
+\toprule
+Test set & Size & \(K=1\) & \(K=4\) & Difference & 95\% interval \\
+\midrule
+\expandedrows
+\bottomrule
+\end{tabularx}
+\end{minipage}
+
+On \(8\times8\), the original-test interval was entirely below zero. The reserved test gave a similar negative mean and a wider interval that extended slightly above zero. Eight of ten pairs lost success on the original test and seven of ten on the reserved test. The two tests use the same trained policies, so the reserved resets probe sensitivity to episode selection within the ten training pairs.
+
+\begin{minipage}{\linewidth}
+\centering
+\small
+\captionof{table}{Final success by training seed. Every cell shows \(K=1/K=4\) in percent. Seeds 0--2 are the required cohort. Cells are rounded to one decimal for display.}
+\label{tab:seed}
+\begin{tabularx}{\linewidth}{@{}r*{4}{>{\centering\arraybackslash}X}@{}}
+\toprule
+& \multicolumn{2}{c}{Original test, 100 resets} & \multicolumn{2}{c}{Reserved test, 500 resets} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Seed & \(6\times6\) & \(8\times8\) & \(6\times6\) & \(8\times8\) \\
+\midrule
+\seedrows
+\bottomrule
+\end{tabularx}
+\end{minipage}
+
+In the extension, mean normalized validation AUC was 0.834 for \(K=1\) and 0.677 for \(K=4\). The paired difference was \(-0.157\) with a 95\% interval of \([-0.389,+0.035]\). Ten of ten baseline seeds and nine of ten four-frame seeds reached 80\% validation success. Seed 7 in the four-frame arm never crossed that threshold. These results indicate substantial training-seed variability and provide limited evidence for a learning-efficiency gain.
+
+\clearpage
+
+\section{Failure analysis and limitations}
+
+Figure~\ref{fig:cases} shows paired test instances with opposite outcomes. Each pair starts on the same layout and position for both policies. For training seed 0 and reset 20022, the baseline reached the goal in 17 steps and the four-frame policy timed out before pickup. For training seed 2 and reset 20002, the four-frame policy reached the goal in 27 steps. The baseline opened the door and timed out without crossing to the goal side.
+
+\casefigure{figures/paired_transfer_cases.pdf}{Two \(8\times8\) successes and two failures at the 1M endpoint. A/B share training seed 0 and reset 20022. C/D share training seed 2 and reset 20002. K, D, and G mark the key, door, and goal. A black dot marks the start, an open circle marks success, and a red cross marks the timeout position. Lines trace visited positions.}{fig:cases}
+
+\begin{minipage}{\linewidth}
+\centering
+\small
+\captionof{table}{Stages reached at any step in the original \(8\times8\) evaluation for seeds 0--2. Each column has 300 episodes. Crossing means reaching the goal side of the door wall.}
+\label{tab:funnel}
+\begin{tabularx}{\linewidth}{@{}Yrr@{}}
+\toprule
+Stage & \(K=1\) & \(K=4\) \\
+\midrule
+Picked up the key & 278 & 239 \\
+Opened the door & 217 & 192 \\
+Crossed to the goal side & 161 & 156 \\
+Reached the goal & 152 & 132 \\
+\bottomrule
+\end{tabularx}
+\end{minipage}
+
+Fewer four-frame episodes reached pickup, and among episodes that crossed, \(84.6\%\) reached the goal compared with \(94.4\%\) for the baseline. The paired examples suggest two concrete diagnostics. Before pickup, count visits and pickup attempts near the key. After opening, measure whether the agent enters the doorway and continues toward the goal. The stage counts describe these fitted policies and the chosen resets, with training seeds as the unit for performance uncertainty.
+
+The ten-pair intervals remain wide. The wider first convolution also changes the parameter count. Together with the outcome variation across seeds, this limits how much of the measured difference can be attributed to temporal information. The size shift changes layout and episode horizon together. Distinct reset seed lists provide a separate evaluation set and can generate some of the same layouts.
+
+\section{Conclusion}
+
+The same-host audit reproduced the six required runs at the checkpoint and episode level. Four-frame PPO showed a \(+1.7\)-point mean final \(6\times6\) gain on the three required seeds and a negative mean on the ten-seed extension. The ten-seed \(8\times8\) effect was negative in both test sets, with a 95\% interval spanning zero on the reserved resets. A same-width stack of the current frame would help estimate the contribution of distinct history frames under a matched parameter budget.
+
+\clearpage
+
+\begin{thebibliography}{9}
+\bibitem{doorkey}
+Farama Foundation. \emph{Door Key}. MiniGrid environment documentation.
+\href{https://minigrid.farama.org/environments/minigrid/DoorKeyEnv/}{Environment specification}.
+
+\bibitem{tutorial}
+Farama Foundation. \emph{Training Minigrid Environments}. MiniGrid documentation.
+\href{https://minigrid.farama.org/content/training/}{Official Stable-Baselines3 tutorial}.
+
+\bibitem{ppo}
+J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov.
+\emph{Proximal Policy Optimization Algorithms}. 2017.
+\href{https://arxiv.org/abs/1707.06347}{arXiv:1707.06347}.
+
+\bibitem{sb3}
+Stable-Baselines3 contributors. \emph{PPO}. Version 2.7.0 documentation.
+\href{https://stable-baselines3.readthedocs.io/en/v2.7.0/modules/ppo.html}{Implementation and defaults}.
+
+\bibitem{evidence}
+MiniGrid DoorKey course project. \emph{24GB Linux reproduction and reserved-test evidence archive}.
+November 23, 2026. Training source revision
+\href{https://github.com/JungleMist/mini_grid/tree/23673dfb45f2124ec1cdcb086eaf776540fe5ce1}{\revision}.
+Includes per-episode records, configuration freezes, model hashes, per-seed metrics, and the same-seed audit.
+\end{thebibliography}
+
+\clearpage
+
+\section*{Appendix A. Team contribution and AI-use disclosure}
+
+\subsection*{Team contributions}
+
+{\small
+\noindent
+\begin{tabularx}{\linewidth}{@{}p{0.24\linewidth}YY@{}}
+\toprule
+Team member & Primary contributions & Verification and secondary contributions \\
+\midrule
+\memberone & Ran the experiments and analyzed the results. & Revised and polished the report and presentation. \\
+\addlinespace
+\membertwo & Set up the code repository structure. & Prepared the initial report and presentation. \\
+\bottomrule
+\end{tabularx}\par
+}
+
+\subsection*{Generative AI use}
+
+OpenAI Codex assisted with implementation, debugging, execution of the 24GB Linux audit, analysis, figure generation, drafting, and LaTeX typesetting. Automated checks recomputed metrics from episode records, matched final checkpoint hashes to evaluations, and compared the saved policy and optimizer states and evaluation trajectories across same-seed runs. Team review of the contribution record, AI disclosure, and final interpretation is pending.
+
+\end{document}

@@ -1,0 +1,44 @@
+{
+  "baseline": {
+    "episodes": 300,
+    "picked_key": 278,
+    "opened_door": 217,
+    "crossed_door": 161,
+    "successes": 152,
+    "key_rate": 0.9266666666666666,
+    "open_rate": 0.7233333333333334,
+    "cross_rate": 0.5366666666666666,
+    "success_rate": 0.5066666666666667,
+    "open_given_key": 0.7805755395683454,
+    "cross_given_open": 0.7419354838709677,
+    "success_given_cross": 0.9440993788819876,
+    "failure_counts": {
+      "before_opening": 61,
+      "after_crossing": 9,
+      "success": 152,
+      "before_key": 22,
+      "before_crossing": 56
+    }
+  },
+  "improved": {
+    "episodes": 300,
+    "picked_key": 239,
+    "opened_door": 192,
+    "crossed_door": 156,
+    "successes": 132,
+    "key_rate": 0.7966666666666666,
+    "open_rate": 0.64,
+    "cross_rate": 0.52,
+    "success_rate": 0.44,
+    "open_given_key": 0.803347280334728,
+    "cross_given_open": 0.8125,
+    "success_given_cross": 0.8461538461538461,
+    "failure_counts": {
+      "before_key": 61,
+      "after_crossing": 24,
+      "before_crossing": 36,
+      "success": 132,
+      "before_opening": 47
+    }
+  }
+}

@@ -221,7 +221,7 @@ Baseline / improvement 代码与文档由 Codex 辅助实现；最终成员贡�
 
 ## 24GB Linux 复跑与结果核验
 
-最新版报告提供 [PDF](report/course_delivery_20261130/MiniGrid_Report.pdf) 和[可编译的 LaTeX 源码与图表](report/course_delivery_20261130/)。
+最新版交付提供 [报告 PDF](report/course_delivery_20261130/MiniGrid_Report.pdf)、[可编译的 LaTeX 源码与图表](report/course_delivery_20261130/)，以及同步更新的课程模板版[演示文稿 PPTX](slides/course_delivery_20261130/MiniGrid_Presentation.pptx)、[演示文稿 PDF](slides/course_delivery_20261130/MiniGrid_Presentation.pdf) 与[讲稿说明](slides/course_delivery_20261130/speaker_notes.md)。
 
 LaTeX 报告使用 24GB Linux 服务器的单帧和四帧 PPO 结果。训练代码快照为 `23673dfb45f2124ec1cdcb086eaf776540fe5ce1`。主实验比较种子 0–2，扩展纳入种子 0–9。训练在 CPU 上进行，每个任务使用一个 PyTorch 线程。原始测试使用重置种子 20000–20099，另用 40000–40499 对同一批最终权重做预留测试。
 

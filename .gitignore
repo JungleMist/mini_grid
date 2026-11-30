@@ -17,5 +17,12 @@ videos/**
 /.chart-data-*/
 /scripts/course_deck/node_modules
 
+# LaTeX build intermediates and Office lock files
+*.aux
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+~$*
+
 # Generated review archives contain locally retained results and checkpoints.
 /delivery/*/MiniGrid_Course_Review_*.zip

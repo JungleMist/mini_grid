@@ -26,3 +26,4 @@ videos/**
 
 # Generated review archives contain locally retained results and checkpoints.
 /delivery/*/MiniGrid_Course_Review_*.zip
+/.agents
